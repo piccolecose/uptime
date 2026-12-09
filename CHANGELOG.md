@@ -10,6 +10,14 @@ merge into your status page by themselves once its check passes, so they never
 need a hand; migrations and changes to the shape of `status.yaml` are handled
 for you. A major waits for you, and says what to do.
 
+## [2.1.8](https://github.com/piccolecose/uptime/compare/v2.1.7...v2.1.8) (2026-12-09)
+
+
+### Fixed
+
+* **deps:** bump the npm group with 5 updates ([#47](https://github.com/piccolecose/uptime/issues/47)) ([fad2289](https://github.com/piccolecose/uptime/commit/fad22893a1c4d902c7ac6a48dcbac0dde039f6e9))
+* **deps:** bump the npm group with 8 updates ([#45](https://github.com/piccolecose/uptime/issues/45)) ([ff4aa0a](https://github.com/piccolecose/uptime/commit/ff4aa0a8846e9f149135ea423781a4b7846ad3c8))
+
 ## [2.1.7](https://github.com/piccolecose/uptime/compare/v2.1.6...v2.1.7) (2026-11-23)
 
 
