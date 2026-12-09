@@ -41,7 +41,7 @@
     "prepack": "node scripts/build.ts"
   },
   "dependencies": {
-    "wrangler": "4.169.0"
+    "wrangler": "4.171.0"
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "^1.8.2",
