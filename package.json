@@ -41,14 +41,14 @@
     "prepack": "node scripts/build.ts"
   },
   "dependencies": {
-    "wrangler": "4.171.0"
+    "wrangler": "4.173.1"
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "^1.8.2",
     "@types/node": "^26.6.6",
     "@vitest/coverage-istanbul": "^5.1.1",
     "esbuild": "^0.28.2",
-    "hono": "^4.13.18",
+    "hono": "^5.0.1",
     "oxlint": "^1.94.0",
     "prettier": "^3.10.1",
     "typescript": "^7.0.2",
