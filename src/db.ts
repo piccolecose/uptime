@@ -11,56 +11,62 @@ export type Incident = {
 
 export type DailyRow = { monitor: string; day: string; ok: number; fail: number; degraded: number };
 
-/** Records a sample and rolls it into the day bucket in one round trip. */
-export function recordSample(db: D1Database, monitor: string, ts: number, s: Sample) {
-  const ok = s.ok ? 1 : 0;
-  const degraded = s.ok && s.degraded ? 1 : 0;
-  return db.batch([
-    db
-      .prepare(
-        `INSERT INTO samples (monitor, ts, ok, degraded, status, latency_ms, error)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      )
-      .bind(monitor, ts, ok, degraded, s.status, s.latencyMs, s.error),
-    db
-      .prepare(
-        `INSERT INTO daily (monitor, day, ok, fail, degraded) VALUES (?, ?, ?, ?, ?)
-         ON CONFLICT (monitor, day) DO UPDATE SET
-           ok = ok + excluded.ok,
-           fail = fail + excluded.fail,
-           degraded = degraded + excluded.degraded`,
-      )
-      .bind(monitor, dayKey(ts), ok, ok ? 0 : 1, degraded),
-  ]);
-}
+export type MonitorState = RecentSample & { error: string | null; recent: RecentSample[] };
 
-/** Newest first. */
-export async function recentSamples(db: D1Database, monitor: string, limit: number): Promise<RecentSample[]> {
-  const { results } = await db
-    .prepare(`SELECT ts, ok, degraded FROM samples WHERE monitor = ? ORDER BY ts DESC LIMIT ?`)
-    .bind(monitor, limit)
-    .all<RecentSample>();
-  return results;
-}
-
-export type LastSample = RecentSample & { monitor: string; error: string | null };
+export type Result = { monitor: string; ts: number; sample: Sample; recent: RecentSample[] };
 
 /**
- * Most recent sample per monitor, for "last checked", the card's error line and
- * the due-check gate.
- *
- * One `LIMIT 1` per monitor rather than `MAX(ts) ... GROUP BY monitor`. The
- * grouped form reads every row in the table — at a one-minute interval that is
- * ~10k rows per monitor per day, on a query that runs every single cron tick.
- * Each of these is an index seek that touches one row.
+ * Stores every monitor's latest result and its daily rollup in one batch: one
+ * subrequest and two rows written per check, however many monitors ran.
  */
-export async function lastSamples(db: D1Database, monitors: string[]): Promise<Map<string, LastSample>> {
-  if (monitors.length === 0) return new Map();
-  const stmt = db.prepare(
-    `SELECT monitor, ts, ok, degraded, error FROM samples WHERE monitor = ? ORDER BY ts DESC LIMIT 1`,
+export async function recordResults(db: D1Database, results: Result[]) {
+  if (results.length === 0) return;
+  const state = db.prepare(
+    `INSERT INTO monitor_state (monitor, ts, ok, degraded, error, recent) VALUES (?, ?, ?, ?, ?, ?)
+     ON CONFLICT (monitor) DO UPDATE SET
+       ts = excluded.ts, ok = excluded.ok, degraded = excluded.degraded,
+       error = excluded.error, recent = excluded.recent`,
   );
-  const rows = await db.batch<LastSample>(monitors.map((m) => stmt.bind(m)));
-  return new Map(rows.flatMap((r) => r.results).map((r) => [r.monitor, r]));
+  const daily = db.prepare(
+    `INSERT INTO daily (monitor, day, ok, fail, degraded) VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT (monitor, day) DO UPDATE SET
+       ok = ok + excluded.ok,
+       fail = fail + excluded.fail,
+       degraded = degraded + excluded.degraded`,
+  );
+  await db.batch(
+    results.flatMap(({ monitor, ts, sample: s, recent }) => {
+      const ok = s.ok ? 1 : 0;
+      const degraded = s.ok && s.degraded ? 1 : 0;
+      return [
+        state.bind(monitor, ts, ok, degraded, s.error, JSON.stringify(recent.map((r) => [r.ts, r.ok, r.degraded]))),
+        daily.bind(monitor, dayKey(ts), ok, ok ? 0 : 1, degraded),
+      ];
+    }),
+  );
+}
+
+/** Every monitor's latest result and recent window, in one read of a table with a row per monitor. */
+export async function monitorStates(db: D1Database): Promise<Map<string, MonitorState>> {
+  const { results } = await db
+    .prepare(`SELECT monitor, ts, ok, degraded, error, recent FROM monitor_state`)
+    .all<{ monitor: string; ts: number; ok: number; degraded: number; error: string | null; recent: string }>();
+  return new Map(
+    results.map((r) => [
+      r.monitor,
+      {
+        ts: r.ts,
+        ok: r.ok,
+        degraded: r.degraded,
+        error: r.error,
+        recent: (JSON.parse(r.recent) as [number, number, number][]).map(([ts, ok, degraded]) => ({
+          ts,
+          ok,
+          degraded,
+        })),
+      },
+    ]),
+  );
 }
 
 export async function dailySince(db: D1Database, sinceDay: string): Promise<DailyRow[]> {
@@ -143,10 +149,6 @@ export async function migrationApplied(db: D1Database, name: string): Promise<bo
     console.error("cannot read d1_migrations:", (e as Error).message);
     return false;
   }
-}
-
-export function pruneSamples(db: D1Database, before: number) {
-  return db.prepare(`DELETE FROM samples WHERE ts < ?`).bind(before).run();
 }
 
 /** The page only reads 90 days; a year of rollups is plenty of headroom. */

@@ -1,4 +1,4 @@
-import { checkHeartbeat, dayKey, evaluate, runHttpCheck, type Sample, type State } from "./check.ts";
+import { checkHeartbeat, dayKey, evaluate, runHttpCheck, type RecentSample, type Sample, type State } from "./check.ts";
 import type { Config, Monitor } from "./config.ts";
 import * as db from "./db.ts";
 import { notify } from "./notify.ts";
@@ -18,10 +18,13 @@ function windowSize(m: Monitor): number {
 }
 
 /**
- * One cron tick: check every monitor whose interval has elapsed, record the
- * result, open or resolve its incident, and notify on the transition.
+ * One cron tick: check every monitor whose interval has elapsed, record all the
+ * results in one batch, then open or resolve incidents and notify on the
+ * transitions.
  *
  * Monitors are independent — one that throws is logged and the rest continue.
+ * D1 calls count as subrequests and the free plan allows 50 a run, so the
+ * database is touched a fixed handful of times however many monitors there are.
  */
 export async function runChecks(
   d1: D1Database,
@@ -29,9 +32,8 @@ export async function runChecks(
   now: number,
   fetchImpl: typeof fetch = fetch,
 ): Promise<RunResult[]> {
-  const ids = config.monitors.map((m) => m.id);
-  const [last, open, heartbeats] = await Promise.all([
-    db.lastSamples(d1, ids),
+  const [states, open, heartbeats] = await Promise.all([
+    db.monitorStates(d1),
     db.openIncidents(d1),
     db.getHeartbeats(d1),
   ]);
@@ -41,45 +43,60 @@ export async function runChecks(
   // minute. The slack makes "due" mean "due within this tick".
   const slack = 5;
   const due = config.monitors.filter((m) => {
-    const at = last.get(m.id)?.ts;
+    const at = states.get(m.id)?.ts;
     return at === undefined || now - at >= m.interval - slack;
   });
 
   const settled = await Promise.allSettled(
-    due.map((m) => checkOne(d1, m, now, open.has(m.id), heartbeats.get(m.id) ?? null, fetchImpl)),
+    due.map((m) => checkOne(m, now, states.get(m.id)?.recent ?? [], heartbeats.get(m.id) ?? null, fetchImpl)),
   );
 
-  const results: RunResult[] = [];
+  const checked: Checked[] = [];
   settled.forEach((r, i) => {
     if (r.status === "rejected") console.error(`monitor ${due[i]!.id} failed:`, r.reason);
-    else if (r.value) results.push(r.value);
+    else if (r.value) checked.push(r.value);
   });
+
+  await db.recordResults(
+    d1,
+    checked.map((c) => ({ monitor: c.monitor.id, ts: now, sample: c.sample, recent: c.recent })),
+  );
+
+  const results = await Promise.all(checked.map((c) => settle(d1, c, now, open.has(c.monitor.id), fetchImpl)));
 
   // Hourly, not every tick. Retention is a housekeeping job; running it 1,440
   // times a day to delete the same nothing is pure cost.
   if (Math.floor(now / 60) % 60 === 0) {
-    await db.pruneSamples(d1, now - config.retainDays * 86400);
     await db.pruneDaily(d1, dayKey(now - 365 * 86400));
   }
   return results;
 }
 
+type Checked = { monitor: Monitor; sample: Sample; recent: RecentSample[]; state: State };
+
 async function checkOne(
-  d1: D1Database,
   m: Monitor,
   now: number,
-  hasOpenIncident: boolean,
+  previous: RecentSample[],
   lastPing: number | null,
   fetchImpl: typeof fetch,
-): Promise<RunResult | null> {
+): Promise<Checked | null> {
   const sample = m.type === "http" ? await runHttpCheck(m, fetchImpl) : checkHeartbeat(m, lastPing, now);
   // A heartbeat that has never been pinged has no data yet.
   if (sample === null) return null;
 
-  await db.recordSample(d1, m.id, now, sample);
-  const recent = await db.recentSamples(d1, m.id, windowSize(m));
-  const state = evaluate(m, recent, now);
+  const latest: RecentSample = { ts: now, ok: sample.ok ? 1 : 0, degraded: sample.ok && sample.degraded ? 1 : 0 };
+  const recent = [latest, ...previous].slice(0, windowSize(m));
+  return { monitor: m, sample, recent, state: evaluate(m, recent, now) };
+}
 
+async function settle(
+  d1: D1Database,
+  { monitor: m, sample, state }: Checked,
+  now: number,
+  hasOpenIncident: boolean,
+  fetchImpl: typeof fetch,
+): Promise<RunResult> {
   if (state === "down" && !hasOpenIncident) {
     const reason = sample.error ?? "failing";
     await db.openIncident(d1, m.id, now, reason);

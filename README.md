@@ -67,7 +67,6 @@ title: Acme Status
 description: Live availability for everything we run.
 link: https://acme.com
 
-retain_days: 7 # raw check results kept; the 90-day bars use rollups
 day_down_below: 99.5 # a day is red only below this pass rate; amber above it
 day_degraded_below: 99.5 # and amber only when under 99.5% of checks were clean
 
@@ -105,7 +104,7 @@ monitors:
 | `title`              | string  | `Status` | Page title and header                                                                                                                                                                                         |
 | `description`        | string  | —        | Sub-line under the header, and the meta description                                                                                                                                                           |
 | `link`               | URL     | —        | Where the header logo links; usually your product                                                                                                                                                             |
-| `retain_days`        | int > 0 | `7`      | Days of raw check results kept. The 90-day bars read daily rollups, so this only bounds the recent-window alarm rules                                                                                         |
+| `retain_days`        | int > 0 | `7`      | Ignored. Raw check results are no longer stored; the field is still accepted so existing files keep working                                                                                                   |
 | `day_down_below`     | 0–100   | `100`    | A day's bar goes red only when its pass rate is below this percentage; failures above it colour the day amber. `100` makes any failed check a red day                                                         |
 | `day_degraded_below` | 0–100   | `100`    | A day's bar goes amber only when the share of its checks that passed in time — not failed, not slower than `degraded_ms` — is below this percentage. `100` makes any single slow or failed check an amber day |
 | `defaults`           | map     | `{}`     | Inherited by every monitor                                                                                                                                                                                    |
@@ -251,10 +250,10 @@ been recorded, `days` always holds `windowDays` entries oldest first, and
 A cron fires every minute. Each monitor is skipped unless its own `interval` has
 elapsed, so the cron frequency is a ceiling, not the check rate.
 
-Every result is written twice: once to `samples`, and once into a per-day
-rollup. The alarm rules read the recent samples; the 90-day bars read the
-rollups. That keeps the page one indexed query per table no matter how long the
-page has been running, and lets raw samples be pruned after `retain_days`.
+Every result is written twice: once to a per-monitor state row that holds the
+latest result and the short window the alarm rules read, and once into a per-day
+rollup. The 90-day bars read the rollups. Both tables stay the same size however
+long the page has been running, so nothing is pruned.
 
 A day bar is grey if nothing ran. Otherwise it is red when the day's pass rate
 is under `day_down_below`, amber when the share of checks that passed in time is
@@ -313,7 +312,7 @@ Check what a running page is on:
 
 ```sh
 curl -s https://status.example.com/health
-{"status":"ok","version":"2.0.0","latestMigration":"0002_prune_index.sql","migrationsApplied":true}
+{"status":"ok","version":"2.0.0","latestMigration":"0003_monitor_state.sql","migrationsApplied":true}
 ```
 
 `/health` answers `503` if the database could not be brought up to date. Point
@@ -340,14 +339,16 @@ incident, so there is no further delay once the threshold trips.
 
 ## Cost
 
-Every check is two D1 writes. Seven monitors at a one-minute interval is about
-20,000 writes a day against a free-tier allowance of 100,000, and roughly
-65,000 rows read against an allowance of 5,000,000.
+Every check writes two D1 rows: the monitor's state and its daily rollup.
+Ten monitors at a one-minute interval is about 29,000 rows written a day
+against a free-tier allowance of 100,000. A tick reads the database three times
+and writes it once, however many monitors there are. Each HTTP monitor adds one
+fetch, and the free plan allows 50 subrequests per cron run with D1 calls
+counted, so about 45 monitors fit at any interval.
 
-Keep it that way by never putting an unindexed query in the cron path. Two
-queries there run 1,440 times a day against a table that grows all day, so a
-sequential scan is the one mistake that turns a free status page into a bill.
-`test/query-plan.test.ts` asserts the plans and fails if an index is lost.
+Keep it that way by keeping the cron path to a fixed number of D1 calls and
+never adding a table that grows with time. `test/run.test.ts` asserts the call
+and write counts, and `test/query-plan.test.ts` asserts the query plans.
 
 ## Branding
 

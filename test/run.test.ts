@@ -41,11 +41,73 @@ type Call = { url: string; body: string; headers: Record<string, string> };
 /** Everything that is not a health check is a notification. */
 const notifications = (calls: Call[]) => calls.filter((c) => !c.url.startsWith("https://site.test"));
 
+/**
+ * Wraps D1 so a test can read how many calls the code made and how many rows
+ * D1 would bill as written. Free plan limits: 50 subrequests per cron run, with
+ * D1 calls counted, and 100,000 rows written per day.
+ */
+function meter(real: D1Database) {
+  const m = { calls: 0, written: 0 };
+  const raw = new WeakMap<object, D1PreparedStatement>();
+  const wrap = (s: D1PreparedStatement): D1PreparedStatement => {
+    const p: D1PreparedStatement = new Proxy(s, {
+      get(t, prop) {
+        const v = (t as any)[prop];
+        if (prop === "bind") return (...a: unknown[]) => wrap(v.apply(t, a));
+        if (prop === "run" || prop === "all" || prop === "first") {
+          return async (...a: unknown[]) => {
+            m.calls++;
+            const r = await v.apply(t, a);
+            m.written += r?.meta?.rows_written ?? 0;
+            return r;
+          };
+        }
+        return typeof v === "function" ? v.bind(t) : v;
+      },
+    });
+    raw.set(p, s);
+    return p;
+  };
+  const db = new Proxy(real, {
+    get(t, prop) {
+      if (prop === "prepare") return (q: string) => wrap(t.prepare(q));
+      if (prop === "batch") {
+        return async (stmts: D1PreparedStatement[]) => {
+          m.calls++;
+          const rs = await t.batch(stmts.map((x) => raw.get(x) ?? x));
+          for (const r of rs) m.written += r.meta?.rows_written ?? 0;
+          return rs;
+        };
+      }
+      const v = (t as any)[prop];
+      return typeof v === "function" ? v.bind(t) : v;
+    },
+  });
+  return { db, m };
+}
+
 beforeEach(async () => {
-  await env.DB.exec("DELETE FROM samples");
+  await env.DB.exec("DELETE FROM monitor_state");
   await env.DB.exec("DELETE FROM daily");
   await env.DB.exec("DELETE FROM incidents");
   await env.DB.exec("DELETE FROM heartbeats");
+});
+
+describe("free plan budget", () => {
+  const many = (n: number) =>
+    config(Array.from({ length: n }, (_, i) => `  - name: M${i}\n    url: https://site.test/${i}`).join("\n"));
+
+  it("spends one D1 call per phase, not per monitor, and two rows written per check", async () => {
+    const c = many(40);
+    await runChecks(env.DB, c, NOW + 60, fakeFetch([]).impl);
+
+    const { db, m } = meter(env.DB);
+    await runChecks(db, c, NOW + 120, fakeFetch([]).impl);
+
+    // 40 fetches plus these must stay under the 50-subrequest cap.
+    expect(m.calls).toBeLessThanOrEqual(5);
+    expect(m.written).toBeLessThanOrEqual(2 * 40);
+  });
 });
 
 describe("runChecks", () => {
@@ -148,25 +210,6 @@ describe("runChecks", () => {
   // where `Math.floor(now / 60) % 60 === 0`.
   it("is anchored on an hour boundary", () => {
     expect(NOW % 3600).toBe(0);
-  });
-
-  it("prunes samples past the retention window on the hourly tick", async () => {
-    const c = site();
-    await runChecks(env.DB, c, NOW, fakeFetch([]).impl);
-    await runChecks(env.DB, c, NOW + 8 * 86400, fakeFetch([]).impl);
-
-    const { results } = await env.DB.prepare("SELECT ts FROM samples").all<{ ts: number }>();
-    expect(results.map((r) => r.ts)).toEqual([NOW + 8 * 86400]);
-  });
-
-  it("does not prune on the other 59 ticks of the hour", async () => {
-    const c = site();
-    await runChecks(env.DB, c, NOW, fakeFetch([]).impl);
-    // 8 days later but one minute past the hour, so the old sample survives.
-    await runChecks(env.DB, c, NOW + 8 * 86400 + 60, fakeFetch([]).impl);
-
-    const { results } = await env.DB.prepare("SELECT ts FROM samples ORDER BY ts").all<{ ts: number }>();
-    expect(results).toHaveLength(2);
   });
 
   it("carries on when one monitor throws and still checks the others", async () => {

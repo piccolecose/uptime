@@ -22,7 +22,7 @@ const get = async (path: string, init?: RequestInit) => {
 };
 
 beforeEach(async () => {
-  await env.DB.exec("DELETE FROM samples");
+  await env.DB.exec("DELETE FROM monitor_state");
   await env.DB.exec("DELETE FROM daily");
   await env.DB.exec("DELETE FROM incidents");
   await env.DB.exec("DELETE FROM heartbeats");
@@ -266,7 +266,7 @@ describe("scheduled", () => {
       .filter((m) => m.type === "http")
       .map((m) => m.id)
       .sort();
-    const { results } = await env.DB.prepare("SELECT DISTINCT monitor FROM samples").all<{ monitor: string }>();
+    const { results } = await env.DB.prepare("SELECT monitor FROM monitor_state").all<{ monitor: string }>();
     expect(results.map((r) => r.monitor).sort()).toEqual(httpIds);
     expect(seen).toHaveLength(httpIds.length);
   });
@@ -342,7 +342,7 @@ describe("last checked", () => {
   const checkedAgo = async (seconds: number) => {
     const ts = Math.floor(Date.now() / 1000) - seconds;
     await env.DB.prepare(
-      "INSERT INTO samples (monitor, ts, ok, degraded, status, latency_ms, error) VALUES (?, ?, 1, 0, 200, 10, NULL)",
+      "INSERT INTO monitor_state (monitor, ts, ok, degraded, error, recent) VALUES (?, ?, 1, 0, NULL, '[]')",
     )
       .bind(http.id, ts)
       .run();
@@ -355,9 +355,9 @@ describe("last checked", () => {
 
   it("counts minutes, hours and days", async () => {
     expect(await checkedAgo(5 * 60 + 10)).toContain("checked 5m ago");
-    await env.DB.exec("DELETE FROM samples");
+    await env.DB.exec("DELETE FROM monitor_state");
     expect(await checkedAgo(3 * 3600 + 60)).toContain("checked 3h ago");
-    await env.DB.exec("DELETE FROM samples");
+    await env.DB.exec("DELETE FROM monitor_state");
     expect(await checkedAgo(2 * 86400 + 60)).toContain("checked 2d ago");
   });
 });

@@ -16,7 +16,7 @@ GET  /ping/:id    Heartbeat receiver. POST works too. Returns 200 `ok`, 401 on a
                   bad token, 404 on an unknown or non-heartbeat id.
 GET  /health      Liveness for the status page itself, plus the version it runs.
                   200 `{"status":"ok","version":"2.0.0",
-                  "latestMigration":"0002_prune_index.sql","migrationsApplied":true}`.
+                  "latestMigration":"0003_monitor_state.sql","migrationsApplied":true}`.
                   503 with `"status":"degraded"` when the database could not be
                   brought up to date. The Worker applies its own migrations on
                   first use, so this means one failed rather than was skipped.
@@ -151,7 +151,7 @@ fails the lint and the page, naming the variable. Set them with
 | `title` | string | `Status` | Page title and header |
 | `description` | string | — | Sub-line under the header and the meta description |
 | `link` | URL | — | Where the header logo links; usually your product |
-| `retain_days` | int > 0 | `7` | Days of raw check results kept. The 90-day bars read daily rollups, so this only bounds the recent-window alarm rules |
+| `retain_days` | int > 0 | `7` | Ignored. Raw check results are no longer stored; the field is still accepted so existing files keep working |
 | `day_down_below` | 0–100 | `100` | A day's bar goes red only when its pass rate is below this percentage; failures above it colour the day amber. `100` makes any failed check a red day |
 | `day_degraded_below` | 0–100 | `100` | A day's bar goes amber only when the share of its checks that passed in time — not failed, not slower than `degraded_ms` — is below this percentage. `100` makes any single slow or failed check an amber day |
 | `defaults` | map | `{}` | Inherited by every monitor; see below |
@@ -260,7 +260,6 @@ title: Acme Status
 description: Live availability for everything we run.
 link: https://acme.com
 
-retain_days: 7
 
 defaults:
   interval: 1m
