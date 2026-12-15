@@ -15,10 +15,6 @@ title: Acme Status
 description: Live availability for everything we run.
 link: https://acme.com
 
-# Days of raw check results to keep. The 90-day bars come from daily rollups,
-# so this only bounds the recent-window alarm rules.
-retain_days: 7
-
 # A day's bar turns red only when its pass rate falls below this percentage;
 # failures above it colour the day amber. At one check a minute, 99.5 means
 # about seven failed checks. 100 makes any single failure a red day.

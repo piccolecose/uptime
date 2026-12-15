@@ -37,7 +37,7 @@ describe("migrationApplied", () => {
   });
 });
 
-const TABLES = ["samples", "daily", "incidents", "heartbeats", "d1_migrations"];
+const TABLES = ["monitor_state", "samples", "daily", "incidents", "heartbeats", "d1_migrations"];
 
 /**
  * Tables and indexes, as SQLite records them. SQLite stores the statement text
@@ -79,13 +79,13 @@ describe("migrate", () => {
 
   it("applies only what is missing from a database wrangler migrated", async () => {
     await env.DB.batch([
-      env.DB.prepare(`DROP INDEX idx_samples_ts`),
-      env.DB.prepare(`DELETE FROM d1_migrations WHERE name = ?`).bind("0002_prune_index.sql"),
+      env.DB.prepare(`DROP TABLE monitor_state`),
+      env.DB.prepare(`DELETE FROM d1_migrations WHERE name = ?`).bind("0003_monitor_state.sql"),
     ]);
     await migrate(env.DB);
     expect(await ledger()).toEqual(MIGRATIONS.map((m) => m.name));
-    const index = await env.DB.prepare(`SELECT 1 FROM sqlite_master WHERE name = 'idx_samples_ts'`).first();
-    expect(index).not.toBeNull();
+    const table = await env.DB.prepare(`SELECT 1 FROM sqlite_master WHERE name = 'monitor_state'`).first();
+    expect(table).not.toBeNull();
   });
 
   it("survives another isolate migrating between its read and its write", async () => {

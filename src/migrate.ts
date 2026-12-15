@@ -1,5 +1,6 @@
 import init from "../migrations/0001_init.sql";
 import pruneIndex from "../migrations/0002_prune_index.sql";
+import monitorState from "../migrations/0003_monitor_state.sql";
 
 /**
  * Every migration, oldest first, bundled into the Worker as text. A deployment
@@ -12,6 +13,7 @@ import pruneIndex from "../migrations/0002_prune_index.sql";
 export const MIGRATIONS: { name: string; sql: string }[] = [
   { name: "0001_init.sql", sql: init },
   { name: "0002_prune_index.sql", sql: pruneIndex },
+  { name: "0003_monitor_state.sql", sql: monitorState },
 ];
 
 /**
