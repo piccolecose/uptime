@@ -97,7 +97,7 @@ check enforces it:
 | `chore:`, `docs:`, `ci:`, `test:`, `refactor:` | none    |
 
 Every merge to `main` updates a release pull request that bumps both packages
-— `create-uptime` and its exact pin on `@joshghent/uptime` move together — and
+— `create-uptime` and its exact pin on `@piccolecose/uptime` move together — and
 writes `CHANGELOG.md`. Merging it tags the release, publishes the GitHub
 Release, re-runs every check and publishes both packages to npm. Every
 deployment's Dependabot then opens a pull request for it, and merges it if it

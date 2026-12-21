@@ -127,7 +127,7 @@ function upgrade(doc: unknown): unknown {
   if (typeof from !== "number" || !Number.isInteger(from) || from < 1) return doc; // the schema says why
   if (from > CONFIG_VERSION) {
     throw new ConfigError([
-      `version: ${from} is newer than this release understands (${CONFIG_VERSION}) — update @joshghent/uptime`,
+      `version: ${from} is newer than this release understands (${CONFIG_VERSION}) — update @piccolecose/uptime`,
     ]);
   }
   for (let v = from; v < CONFIG_VERSION; v++) out = { ...UPGRADES[v - 1]!(out), version: v + 1 };

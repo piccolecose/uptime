@@ -1,13 +1,13 @@
 {
-  "name": "@joshghent/uptime",
+  "name": "@piccolecose/uptime",
   "version": "2.1.8",
   "description": "Open source status page that runs on Cloudflare Workers + D1",
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/joshghent/uptime.git"
+    "url": "git+https://github.com/piccolecose/uptime.git"
   },
-  "homepage": "https://github.com/joshghent/uptime#readme",
+  "homepage": "https://github.com/piccolecose/uptime#readme",
   "type": "module",
   "exports": {
     ".": {

@@ -36,7 +36,7 @@ npm run lint
 
 That directory is your whole status page: `status.yaml`, a three-line
 `worker.js`, `wrangler.jsonc`, and a workflow that keeps it up to date.
-Everything else comes from the [`@joshghent/uptime`](https://www.npmjs.com/package/@joshghent/uptime)
+Everything else comes from the [`@piccolecose/uptime`](https://www.npmjs.com/package/@piccolecose/uptime)
 package.
 
 Push it to a GitHub repository, then connect that repository in the Cloudflare
@@ -289,7 +289,7 @@ curl "http://localhost:8787/__scheduled?cron=*+*+*+*+*"
 
 ## Updating
 
-Updates come to you. `.github/dependabot.yml` watches `@joshghent/uptime` and
+Updates come to you. `.github/dependabot.yml` watches `@piccolecose/uptime` and
 opens a pull request when a release comes out. `.github/workflows/check.yml`
 runs `npm run check` on it — your `status.yaml` validated, the Worker built,
 then booted against an empty database and loaded — and merges it when that

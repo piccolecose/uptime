@@ -16,7 +16,7 @@ const now = () => Math.floor(Date.now() / 1000);
  * The whole status page, built around one `status.yaml`. A deployment is a
  * three-line file that imports its YAML as text and passes it here:
  *
- *   import { createWorker } from "@joshghent/uptime";
+ *   import { createWorker } from "@piccolecose/uptime";
  *   import config from "./status.yaml";
  *   export default createWorker(config);
  */

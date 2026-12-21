@@ -305,7 +305,7 @@ npm run lint
 # push to GitHub, then import the repository in Cloudflare Workers Builds
 ```
 
-The result is a repository of four files around the `@joshghent/uptime` npm
+The result is a repository of four files around the `@piccolecose/uptime` npm
 package: `status.yaml`, `worker.js` (`export default createWorker(config)`),
 `wrangler.jsonc`, and a workflow. The Worker creates and migrates its own
 tables. Updates arrive as Dependabot pull requests that `npm run check`

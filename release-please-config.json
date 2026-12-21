@@ -16,14 +16,14 @@
   ],
   "packages": {
     ".": {
-      "package-name": "@joshghent/uptime",
+      "package-name": "@piccolecose/uptime",
       "changelog-path": "CHANGELOG.md",
       "extra-files": [
         { "type": "json", "path": "packages/create-uptime/package.json", "jsonpath": "$.version" },
         {
           "type": "json",
           "path": "packages/create-uptime/package.json",
-          "jsonpath": "$.dependencies['@joshghent/uptime']"
+          "jsonpath": "$.dependencies['@piccolecose/uptime']"
         }
       ]
     }
