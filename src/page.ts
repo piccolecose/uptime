@@ -7,7 +7,7 @@ const ESCAPES: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;"
 export const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ESCAPES[c]!);
 
 /** Where "run your own" points. */
-export const REPO = "https://github.com/joshghent/uptime";
+export const REPO = "https://github.com/piccolecose/uptime";
 
 /** How many events the page shows before the rest go behind "show older". */
 export const EVENTS_SHOWN = 5;
