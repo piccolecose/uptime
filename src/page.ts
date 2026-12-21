@@ -238,7 +238,7 @@ ${s.description ? `<meta name="description" content="${esc(s.description)}">` : 
   <section class="section">
     <h2>Run your own</h2>
     <div class="card cta">
-      <p>This page is <a href="${REPO}">joshghent/uptime</a>, an open-source status
+      <p>This page is <a href="${REPO}">piccolecose/uptime</a>, an open-source status
       page that runs on Cloudflare Workers and D1. Monitors live in one YAML file,
       checked by a cron, rendered server-side. Free on Cloudflare's free tier for a
       handful of monitors.</p>

@@ -24,7 +24,7 @@ try {
       scratch,
       readdirSync(scratch).find((f) => f.startsWith(prefix))!,
     );
-  const [tarball, creator] = [tgz("joshghent-uptime-"), tgz("create-uptime-")];
+  const [tarball, creator] = [tgz("piccolecose-uptime-"), tgz("create-uptime-")];
 
   // Installing both tarballs together satisfies create-uptime's pin on the
   // package without the registry, which does not have this version yet.
