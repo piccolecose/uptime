@@ -12,7 +12,7 @@ export interface Env {
 /**
  * The whole status page, built around the text of one status.yaml:
  *
- *   import { createWorker } from "@joshghent/uptime";
+ *   import { createWorker } from "@piccolecose/uptime";
  *   import config from "./status.yaml";
  *   export default createWorker(config);
  */

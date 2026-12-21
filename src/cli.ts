@@ -203,7 +203,7 @@ function init(dir = "uptime") {
 
   const pkgPath = join(dir, "package.json");
   const pkg = JSON.parse(read(pkgPath));
-  pkg.dependencies["@joshghent/uptime"] = `^${VERSION}`;
+  pkg.dependencies["@piccolecose/uptime"] = `^${VERSION}`;
   writeFileSync(pkgPath, JSON.stringify(pkg, null, 2) + "\n");
 
   console.log(`created ${dir}. Next:

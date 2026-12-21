@@ -9,6 +9,6 @@
     "check": "uptime check"
   },
   "dependencies": {
-    "@joshghent/uptime": "^2.0.0"
+    "@piccolecose/uptime": "^2.0.0"
   }
 }

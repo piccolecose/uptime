@@ -16,6 +16,6 @@
     "index.js"
   ],
   "dependencies": {
-    "@joshghent/uptime": "2.1.8"
+    "@piccolecose/uptime": "2.1.8"
   }
 }

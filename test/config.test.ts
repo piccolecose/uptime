@@ -56,7 +56,7 @@ describe("version", () => {
 
   it("names the fix when the file is newer than the package", () => {
     expect(problems(`version: ${CONFIG_VERSION + 1}\n${minimal}`)).toEqual([
-      `version: ${CONFIG_VERSION + 1} is newer than this release understands (${CONFIG_VERSION}) — update @joshghent/uptime`,
+      `version: ${CONFIG_VERSION + 1} is newer than this release understands (${CONFIG_VERSION}) — update @piccolecose/uptime`,
     ]);
   });
 

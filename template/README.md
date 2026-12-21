@@ -1,6 +1,6 @@
 # Status page
 
-Built on [@joshghent/uptime](https://github.com/joshghent/uptime). Your
+Built on [@piccolecose/uptime](https://github.com/joshghent/uptime). Your
 monitors are in `status.yaml`; everything else comes from the package.
 
 ```sh
