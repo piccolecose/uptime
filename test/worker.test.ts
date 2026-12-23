@@ -40,9 +40,9 @@ describe("GET /", () => {
     expect(html).toContain("Waiting for the first check");
   });
 
-  it("points at the source repo so a visitor can run their own", async () => {
+  it("credits the source repo in the footer", async () => {
     const html = await get("/").then((r) => r.text());
-    expect(html).toContain("Run your own");
+    expect(html).toContain("Powered by");
     expect(html).toContain(REPO);
   });
 
@@ -398,5 +398,41 @@ describe("GET /health", () => {
     const res = await get("/health");
     expect(res.status).toBe(503);
     expect(await res.json()).toMatchObject({ status: "degraded", migrationsApplied: false });
+  });
+});
+
+describe("badges", () => {
+  it("draws the overall state as an SVG", async () => {
+    const res = await get("/badge.svg");
+    expect(res.headers.get("content-type")).toBe("image/svg+xml");
+    expect(await res.text()).toContain("no data");
+  });
+
+  it("draws one monitor's state", async () => {
+    await env.DB.prepare("INSERT INTO incidents (monitor, started_at, reason) VALUES (?, ?, 'x')")
+      .bind(http.id, 1)
+      .run();
+    expect(await get(`/badge/${http.id}.svg`).then((r) => r.text())).toContain("down");
+  });
+
+  it("404s for an unknown monitor", async () => {
+    expect((await get("/badge/nope.svg")).status).toBe(404);
+  });
+});
+
+describe("GET /feed.xml", () => {
+  it("lists incidents as an Atom feed", async () => {
+    await env.DB.prepare("INSERT INTO incidents (monitor, started_at, reason) VALUES (?, ?, ?)")
+      .bind(http.id, Math.floor(Date.now() / 1000) - 60, "unexpected status 503")
+      .run();
+    const res = await get("/feed.xml");
+    expect(res.headers.get("content-type")).toMatch(/application\/atom\+xml/);
+    const xml = await res.text();
+    expect(xml).toContain(`<title>Down: ${http.name}</title>`);
+    expect(xml).toContain("unexpected status 503");
+  });
+
+  it("is linked from the page", async () => {
+    expect(await get("/").then((r) => r.text())).toContain('type="application/atom+xml" href="/feed.xml"');
   });
 });

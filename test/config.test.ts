@@ -281,3 +281,56 @@ describe("security", () => {
     expect(c.monitors[0]!.notify.webhook).toEqual({ url: "https://hooks.test/in", secret: "s3cret" });
   });
 });
+
+describe("page options", () => {
+  it("defaults to the shipped look", () => {
+    const c = loadConfig(minimal);
+    expect(c.theme).toEqual({ mode: "auto" });
+    expect(c.showPoweredBy).toBe(true);
+    expect(c.timeZone).toBe("UTC");
+    expect(c.notices).toEqual([]);
+  });
+
+  it("reads theme, branding, time zone, groups and notices", () => {
+    const c = loadConfig(`
+theme:
+  accent: "#0055ff"
+  logo: https://acme.test/logo.svg
+  favicon: https://acme.test/favicon.ico
+  mode: dark
+  css: ".card { border-radius: 0 }"
+show_powered_by: false
+timezone: Europe/London
+notices:
+  - title: Database maintenance
+    body: Writes pause for ten minutes.
+    from: 2027-01-05T02:00:00Z
+    until: 2027-01-05T03:00:00Z
+monitors:
+  - name: Site
+    url: https://example.com
+    group: Public
+`);
+    expect(c.theme).toEqual({
+      accent: "#0055ff",
+      logo: "https://acme.test/logo.svg",
+      favicon: "https://acme.test/favicon.ico",
+      mode: "dark",
+      css: ".card { border-radius: 0 }",
+    });
+    expect(c.showPoweredBy).toBe(false);
+    expect(c.timeZone).toBe("Europe/London");
+    expect(c.notices).toEqual([
+      { title: "Database maintenance", body: "Writes pause for ten minutes.", from: 1799114400, until: 1799118000 },
+    ]);
+    expect(c.monitors[0]!.group).toBe("Public");
+  });
+
+  it("rejects a colour, time zone or notice time it cannot use", () => {
+    expect(problems(`theme:\n  accent: orange\n${minimal}`)).toEqual([expect.stringMatching(/^theme\.accent:/)]);
+    expect(problems(`timezone: Mars/Olympus\n${minimal}`)).toEqual([expect.stringMatching(/^timezone:/)]);
+    expect(problems(`notices:\n  - title: x\n    from: soon\n${minimal}`)).toEqual([
+      expect.stringMatching(/^notices\.0\.from:/),
+    ]);
+  });
+});

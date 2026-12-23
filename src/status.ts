@@ -1,5 +1,5 @@
 import { dayKey, dayRange, type State } from "./check.ts";
-import type { Config } from "./config.ts";
+import type { Config, Notice } from "./config.ts";
 import * as db from "./db.ts";
 import type { Incident } from "./db.ts";
 import { VERSION } from "./version.ts";
@@ -50,6 +50,7 @@ export type MonitorStatus = {
   id: string;
   name: string;
   description?: string;
+  group?: string;
   type: "http" | "heartbeat";
   state: State;
   /** Fraction 0–1 over the days that have data, or null when nothing was ever recorded. */
@@ -76,6 +77,8 @@ export type Status = {
   windowDays: number;
   overall: State;
   monitors: MonitorStatus[];
+  /** Notices from status.yaml that are in effect now. */
+  notices: Notice[];
   incidents: Incident[];
   /** Incidents plus the bad days no incident covers, newest first. */
   events: StatusEvent[];
@@ -108,7 +111,7 @@ export function dayStart(day: string): number {
   return Math.floor(Date.parse(`${day}T00:00:00Z`) / 1000);
 }
 
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+export const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 /**
  * The days an incident touches, so the rollup rows for those days can be left
@@ -191,6 +194,7 @@ export async function buildStatus(d1: D1Database, config: Config, now: number): 
       id: m.id,
       name: m.name,
       description: m.description,
+      group: m.group,
       type: m.type,
       state,
       uptime: total === 0 ? null : ok / total,
@@ -211,6 +215,7 @@ export async function buildStatus(d1: D1Database, config: Config, now: number): 
     windowDays: WINDOW_DAYS,
     overall: monitors.reduce<State>((worst, m) => (RANK[m.state] > RANK[worst] ? m.state : worst), "unknown"),
     monitors,
+    notices: config.notices.filter((n) => (n.from ?? 0) <= now && (n.until ?? Infinity) > now),
     incidents,
     events: buildEvents(monitors, incidents, open, now, windowStart),
   };

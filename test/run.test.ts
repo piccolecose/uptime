@@ -353,6 +353,23 @@ describe("buildStatus", () => {
  * check colours it amber and never alarms at all. The history is built from the
  * same rollups the bars are, so every colour on the page has a row explaining it.
  */
+describe("notices", () => {
+  it("lists only the notices in effect now", async () => {
+    const c = loadConfig(`
+notices:
+  - title: Past
+    until: 2020-01-01T00:00:00Z
+  - title: Now
+  - title: Later
+    from: 2099-01-01T00:00:00Z
+monitors:
+  - name: Site
+    url: https://site.test
+`);
+    expect((await buildStatus(env.DB, c, NOW)).notices.map((n) => n.title)).toEqual(["Now"]);
+  });
+});
+
 describe("event history", () => {
   const events = async (c: Config, now = NOW) => (await buildStatus(env.DB, c, now)).events;
 

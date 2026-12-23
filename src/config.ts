@@ -53,6 +53,8 @@ const notify = z
   .optional();
 
 const shared = {
+  /** Cards with the same group render together under its name. */
+  group: z.string().min(1).optional(),
   interval: duration.optional(),
   timeout: duration.optional(),
   /** Alarm after this many consecutive failures. */
@@ -137,6 +139,42 @@ function upgrade(doc: unknown): unknown {
   return out;
 }
 
+const timestamp = z.union([z.string(), z.date()]).transform((v, ctx) => {
+  const ms = v instanceof Date ? v.getTime() : Date.parse(v);
+  if (Number.isNaN(ms)) {
+    ctx.addIssue({ code: "custom", message: "not a date and time, use ISO 8601 like 2027-01-05T02:00:00Z" });
+    return z.NEVER;
+  }
+  return Math.floor(ms / 1000);
+});
+
+const timeZone = z.string().refine((tz) => {
+  try {
+    new Intl.DateTimeFormat("en-GB", { timeZone: tz });
+    return true;
+  } catch {
+    return false;
+  }
+}, "not a known time zone, use an IANA name like Europe/London");
+
+const theme = z.strictObject({
+  accent: z
+    .string()
+    .regex(/^#[0-9a-f]{3}([0-9a-f]{3})?$/i, "use a hex colour like #ff6a00")
+    .optional(),
+  logo: httpUrl.optional(),
+  favicon: httpUrl.optional(),
+  mode: z.enum(["auto", "light", "dark"]).default("auto"),
+  css: z.string().optional(),
+});
+
+const notice = z.strictObject({
+  title: z.string().min(1),
+  body: z.string().optional(),
+  from: timestamp.optional(),
+  until: timestamp.optional(),
+});
+
 export const configSchema = z.strictObject({
   /** Which shape of this file it is. Missing means 1. */
   version: z.number().int().min(1).max(CONFIG_VERSION).default(CONFIG_VERSION),
@@ -158,6 +196,10 @@ export const configSchema = z.strictObject({
    * percentage. 100 keeps the strict rule: one slow or failed check is enough.
    */
   day_degraded_below: z.number().gt(0).max(100).default(100),
+  theme: theme.default({ mode: "auto" }),
+  show_powered_by: z.boolean().default(true),
+  timezone: timeZone.default("UTC"),
+  notices: z.array(notice).default([]),
   defaults: defaults.default({}),
   notify,
   monitors: z
@@ -181,6 +223,7 @@ export type Monitor = {
   id: string;
   name: string;
   description?: string;
+  group?: string;
   interval: number;
   timeout: number;
   /** Undefined when only `failing_for` is configured. */
@@ -201,6 +244,9 @@ export type Monitor = {
   | { type: "heartbeat"; period: number; grace: number; token?: string }
 );
 
+export type Theme = z.infer<typeof theme>;
+export type Notice = z.infer<typeof notice>;
+
 export type Config = {
   title: string;
   description?: string;
@@ -208,6 +254,10 @@ export type Config = {
   retainDays: number;
   dayDownBelow: number;
   dayDegradedBelow: number;
+  theme: Theme;
+  showPoweredBy: boolean;
+  timeZone: string;
+  notices: Notice[];
   monitors: Monitor[];
 };
 
@@ -306,6 +356,7 @@ export function loadConfig(source: string, env: Record<string, unknown> = {}): C
       id,
       name: m.name,
       description: m.description,
+      group: m.group,
       interval: m.interval ?? c.defaults.interval ?? DEFAULTS.interval,
       timeout: m.timeout ?? c.defaults.timeout ?? DEFAULTS.timeout,
       failuresBeforeAlarm: failures ?? (failingFor ? undefined : DEFAULTS.failures_before_alarm),
@@ -337,6 +388,10 @@ export function loadConfig(source: string, env: Record<string, unknown> = {}): C
     retainDays: c.retain_days,
     dayDownBelow: c.day_down_below,
     dayDegradedBelow: c.day_degraded_below,
+    theme: c.theme,
+    showPoweredBy: c.show_powered_by,
+    timeZone: c.timezone,
+    notices: c.notices,
     monitors,
   };
 }

@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { cache } from "hono/cache";
 import { ConfigError, loadConfig, type Config } from "./config.ts";
 import * as db from "./db.ts";
-import { esc, renderPage } from "./page.ts";
+import { badge, esc, feed, renderPage } from "./page.ts";
 import { migrate } from "./migrate.ts";
 import { runChecks } from "./run.ts";
 import { buildStatus } from "./status.ts";
@@ -63,12 +63,32 @@ export function createWorker(source: string) {
     const status = await buildStatus(c.env.DB, getConfig(c.env), now());
     // `?monitor=` filters the event history to one service. The page validates
     // it against the config, so an unknown id renders the unfiltered page.
-    return c.html(renderPage(status, c.req.query("monitor")));
+    return c.html(renderPage(status, getConfig(c.env), c.req.query("monitor")));
   });
 
   app.get("/api/status", pageCache, async (c) => {
     const status = await buildStatus(c.env.DB, getConfig(c.env), now());
     return c.json(status, 200, { "access-control-allow-origin": "*" });
+  });
+
+  app.get("/badge.svg", pageCache, async (c) => {
+    const status = await buildStatus(c.env.DB, getConfig(c.env), now());
+    return c.body(badge("status", status.overall), 200, { "content-type": "image/svg+xml" });
+  });
+
+  app.get("/badge/:file", pageCache, async (c) => {
+    const id = c.req.param("file").replace(/\.svg$/, "");
+    const status = await buildStatus(c.env.DB, getConfig(c.env), now());
+    const monitor = status.monitors.find((m) => m.id === id);
+    if (!monitor) return c.text("unknown monitor\n", 404);
+    return c.body(badge(monitor.name, monitor.state), 200, { "content-type": "image/svg+xml" });
+  });
+
+  app.get("/feed.xml", pageCache, async (c) => {
+    const status = await buildStatus(c.env.DB, getConfig(c.env), now());
+    return c.body(feed(status, new URL(c.req.url).origin), 200, {
+      "content-type": "application/atom+xml; charset=utf-8",
+    });
   });
 
   /**

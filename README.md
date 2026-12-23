@@ -102,18 +102,21 @@ monitors:
 
 ### Top-level keys
 
-| Key                  | Type    | Default  | Meaning                                                                                                                                                                                                       |
-| -------------------- | ------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `version`            | int     | `1`      | Which shape of this file it is. A release that changes the shape upgrades older files in memory, so an update never needs you to edit it                                                                      |
-| `title`              | string  | `Status` | Page title and header                                                                                                                                                                                         |
-| `description`        | string  | —        | Sub-line under the header, and the meta description                                                                                                                                                           |
-| `link`               | URL     | —        | Where the header logo links; usually your product                                                                                                                                                             |
-| `retain_days`        | int > 0 | `7`      | Ignored. Raw check results are no longer stored; the field is still accepted so existing files keep working                                                                                                   |
-| `day_down_below`     | 0–100   | `100`    | A day's bar goes red only when its pass rate is below this percentage; failures above it colour the day amber. `100` makes any failed check a red day                                                         |
-| `day_degraded_below` | 0–100   | `100`    | A day's bar goes amber only when the share of its checks that passed in time — not failed, not slower than `degraded_ms` — is below this percentage. `100` makes any single slow or failed check an amber day |
-| `defaults`           | map     | `{}`     | Inherited by every monitor                                                                                                                                                                                    |
-| `notify`             | map     | —        | Where alerts go                                                                                                                                                                                               |
-| `monitors`           | list    | —        | At least one required                                                                                                                                                                                         |
+| Key                  | Type   | Default  | Meaning                                                                                                                                                                                                       |
+| -------------------- | ------ | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `version`            | int    | `1`      | Which shape of this file it is. A release that changes the shape upgrades older files in memory, so an update never needs you to edit it                                                                      |
+| `title`              | string | `Status` | Page title and header                                                                                                                                                                                         |
+| `description`        | string | —        | Sub-line under the header, and the meta description                                                                                                                                                           |
+| `link`               | URL    | —        | Where the header logo links; usually your product                                                                                                                                                             |
+| `day_down_below`     | 0–100  | `100`    | A day's bar goes red only when its pass rate is below this percentage; failures above it colour the day amber. `100` makes any failed check a red day                                                         |
+| `day_degraded_below` | 0–100  | `100`    | A day's bar goes amber only when the share of its checks that passed in time — not failed, not slower than `degraded_ms` — is below this percentage. `100` makes any single slow or failed check an amber day |
+| `theme`              | map    | —        | Look of the page; see [Customising the page](#customising-the-page)                                                                                                                                           |
+| `show_powered_by`    | bool   | `true`   | Credit this project in the footer                                                                                                                                                                             |
+| `timezone`           | string | `UTC`    | IANA zone for times on the page, like `Europe/London`. Day bars stay UTC days                                                                                                                                 |
+| `notices`            | list   | `[]`     | Messages shown above the status; see [Customising the page](#customising-the-page)                                                                                                                            |
+| `defaults`           | map    | `{}`     | Inherited by every monitor                                                                                                                                                                                    |
+| `notify`             | map    | —        | Where alerts go                                                                                                                                                                                               |
+| `monitors`           | list   | —        | At least one required                                                                                                                                                                                         |
 
 Unknown keys are rejected rather than ignored, at every level — a typo is a
 lint failure, not a setting that silently does nothing.
@@ -130,6 +133,7 @@ reaches HTTP monitors.
 | `name`                  | both       | —               | Required. Shown on the card                                                                                                                        |
 | `id`                    | both       | slug of `name`  | Stable key used in the database, the JSON and `/ping/:id`. Lowercase `a-z`, `0-9` and `-`, unique. Change it and the monitor's history starts over |
 | `description`           | both       | —               | Sub-line on the card                                                                                                                               |
+| `group`                 | both       | —               | Cards with the same group render together under its name                                                                                           |
 | `type`                  | both       | `http`          | `http` or `heartbeat`                                                                                                                              |
 | `interval`              | both       | `60s`           | How often to check. On a heartbeat this is how often its freshness is re-evaluated, not how often you have to ping — that is `period`              |
 | `timeout`               | both       | `10s`           | Request timeout. Only bites on HTTP                                                                                                                |
@@ -243,6 +247,9 @@ A notification that fails is logged; it never blocks a check from recording.
 | `GET \| POST /ping/:id` | Heartbeat receiver                                                            |
 | `GET /health`           | Liveness, the version you are running, and whether the database is up to date |
 | `GET /llms.txt`         | The whole reference — endpoints, JSON shape, every config key — as plain text |
+| `GET /badge.svg`        | An SVG badge of the overall state, for a README                               |
+| `GET /badge/:id.svg`    | The same for one monitor                                                      |
+| `GET /feed.xml`         | Incidents as an Atom feed                                                     |
 
 ### For agents
 
@@ -329,7 +336,7 @@ Check what a running page is on:
 
 ```sh
 curl -s https://status.example.com/health
-{"status":"ok","version":"2.0.0","latestMigration":"0003_monitor_state.sql","migrationsApplied":true}
+{"status":"ok","version":"2.2.0","latestMigration":"0003_monitor_state.sql","migrationsApplied":true}
 ```
 
 `/health` answers `503` if the database could not be brought up to date. Point
@@ -378,11 +385,41 @@ Keep it that way by keeping the cron path to a fixed number of D1 calls and
 never adding a table that grows with time. `test/run.test.ts` asserts the call
 and write counts, and `test/query-plan.test.ts` asserts the query plans.
 
-## Branding
+## Customising the page
+
+```yaml
+theme:
+  accent: "#0055ff" # links, focus rings and the header mark
+  logo: https://acme.com/logo.svg # replaces the header glyph
+  favicon: https://acme.com/favicon.ico
+  mode: auto # auto | light | dark
+  css: | # inlined after the built-in styles
+    .card { border-radius: 0 }
+show_powered_by: false
+timezone: Europe/London
+
+notices:
+  - title: Database maintenance
+    body: Writes pause for about ten minutes.
+    from: 2027-01-05T02:00:00Z # optional; shown from this time
+    until: 2027-01-05T03:00:00Z # optional; hidden after it
+
+monitors:
+  - name: Website
+    url: https://acme.com
+    group: Public # cards with the same group render together
+```
 
 The page uses the Turbo Technologies design tokens, vendored in
-`src/tokens.css`, and a "Run your own" section linking back here. Neither is
-configurable from `status.yaml` yet; open an issue if you need it to be.
+`src/tokens.css`. Every colour is a `--tt-*` CSS variable, so `theme.css` can
+override any of them. A notice lives in git like the rest of the config, so
+posting one is a commit and a push. It also appears in `/api/status`.
+
+Add a badge to a README:
+
+```md
+![status](https://status.example.com/badge.svg)
+```
 
 ## Contributing
 
