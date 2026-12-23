@@ -24,6 +24,22 @@ through, no per-monitor pricing, no vendor holding your incident history.
 - Updates arrive by themselves: a release opens a Dependabot pull request,
   your CI proves it against your config and merges it, and Cloudflare deploys
 
+## How it compares
+
+|                      | uptime                     | [Upptime](https://upptime.js.org) | [Gatus](https://gatus.io) | [Uptime Kuma](https://github.com/louislam/uptime-kuma) | Hosted (Statuspage, Instatus, Better Stack) |
+| -------------------- | -------------------------- | --------------------------------- | ------------------------- | ------------------------------------------------------ | ------------------------------------------- |
+| Runs on              | Cloudflare Workers + D1    | GitHub Actions + Pages            | Your server               | Your server                                            | Their servers                               |
+| Server to look after | None                       | None                              | Yes                       | Yes                                                    | None                                        |
+| Cost                 | Free tier                  | Free on a public repo             | Your server               | Your server                                            | Monthly fee past a free tier                |
+| Fastest check        | 1 minute                   | 5 minutes                         | Seconds                   | 20 seconds                                             | Varies by plan                              |
+| Configured in        | One YAML file in git       | YAML in git                       | YAML                      | Web UI                                                 | Dashboard                                   |
+| Updates              | Dependabot PR, auto-merged | Template updates                  | New image                 | New image                                              | Automatic                                   |
+
+Pick uptime when you want a page that costs nothing, has no server, checks every
+minute and lives in git. Pick something else when you need checks more often
+than once a minute, TCP, DNS or ping checks, checks from several regions, or a
+UI for people who will not edit YAML.
+
 ## Quick start
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/piccolecose/uptime/tree/main/template)
@@ -344,6 +360,14 @@ curl -s https://status.example.com/health
 a monitor at your own `/health` — the example config has one — and the page
 tells you through the same alerts as everything else. The version is in the
 page footer and in `/api/status` as well.
+
+### Coming from `@joshghent/uptime`
+
+The package moved to `@piccolecose/uptime` and the old name gets no more
+releases. In your status page's repository, replace `@joshghent/uptime` with
+`@piccolecose/uptime` in `package.json`, `worker.js`,
+`.github/dependabot.yml` and `.github/workflows/check.yml`, then run
+`npm install` and push. The Worker, database and history stay as they are.
 
 ### Coming from a fork
 

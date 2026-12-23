@@ -312,13 +312,17 @@ monitors:
 
 ## Running your own
 
+One click: https://deploy.workers.cloudflare.com/?url=https://github.com/piccolecose/uptime/tree/main/template
+
+Or from a terminal:
+
 ```sh
 npm create uptime my-status && cd my-status
 npm install
-npx wrangler d1 create uptime      # copy database_id into wrangler.jsonc
 # edit status.yaml, then
 npm run lint
-# push to GitHub, then import the repository in Cloudflare Workers Builds
+# push to GitHub, then import the repository in Cloudflare Workers Builds.
+# The first deploy creates the D1 database.
 ```
 
 The result is a repository of four files around the `@piccolecose/uptime` npm
