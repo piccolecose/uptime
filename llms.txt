@@ -174,12 +174,17 @@ Valid at the top level and on any monitor. A monitor's `notify` replaces the
 global one per target, so a monitor can override `ntfy` and still inherit
 `webhook`.
 
+ntfy, Slack and Discord get one message per cron run listing every monitor
+that changed in it. The webhook gets one request per monitor.
+
 | Key | Type | Meaning |
 |---|---|---|
 | `ntfy` | URL or `{ url, headers }` | An [ntfy](https://ntfy.sh) topic URL |
+| `slack` | URL or `{ url, headers }` | A Slack incoming-webhook URL |
+| `discord` | URL or `{ url, headers }` | A Discord channel webhook URL |
 | `webhook` | URL or `{ url, headers, secret }` | Any endpoint that accepts a JSON POST. With `secret`, each request carries `x-uptime-signature: sha256=<hex>`, an HMAC-SHA256 of the body |
 
-Both fire when an incident opens and again when it resolves. The webhook body:
+Every target fires when an incident opens and again when it resolves. The webhook body:
 
 ```json
 {

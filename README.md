@@ -17,7 +17,7 @@ through, no per-monitor pricing, no vendor holding your incident history.
 
 - HTTP/HTTPS checks with status, body and latency assertions
 - Heartbeat monitors: your cron pings _us_, and a missed ping is an incident
-- Alerts to [ntfy](https://ntfy.sh) and any webhook, globally or per monitor
+- Alerts to [ntfy](https://ntfy.sh), Slack, Discord and any webhook, globally or per monitor
 - 90 days of uptime bars, a filterable event history, and a JSON API
 - `/llms.txt` and a CORS-open JSON API, so an agent reads it in one fetch
 - One config file, linted before you deploy
@@ -132,7 +132,7 @@ reaches HTTP monitors.
 | `failures_before_alarm` | both       | `2`             | Consecutive failures that open an incident                                                                                                         |
 | `failing_for`           | both       | —               | Failure streak duration that opens an incident                                                                                                     |
 | `degraded_ms`           | both       | —               | Slower than this and a passing check counts as degraded, not down. Only bites on HTTP                                                              |
-| `notify`                | both       | inherits global | `ntfy` and/or `webhook` for this monitor, per target                                                                                               |
+| `notify`                | both       | inherits global | `ntfy`, `slack`, `discord` and/or `webhook` for this monitor, per target                                                                           |
 | `url`                   | http       | —               | Required. What to request                                                                                                                          |
 | `method`                | http       | `GET`           | Any HTTP method; upper-cased for you                                                                                                               |
 | `headers`               | http       | —               | Request headers                                                                                                                                    |
@@ -194,11 +194,13 @@ never pings, and the missing ping is what raises the alert.
 
 ## Notifications
 
-Both targets fire when an incident opens and again when it resolves.
+Every target fires when an incident opens and again when it resolves.
 
 ```yaml
 notify:
   ntfy: https://ntfy.sh/my-topic
+  slack: ${SLACK_WEBHOOK_URL} # an incoming-webhook URL
+  discord: ${DISCORD_WEBHOOK_URL}
   webhook:
     url: https://hooks.example/incoming
     headers:
@@ -221,6 +223,10 @@ The webhook receives:
   "at": "2026-08-07T12:34:56.000Z"
 }
 ```
+
+ntfy, Slack and Discord get one message per run that lists every monitor that
+went down (or recovered) in it, so a wide outage sends one alert, not forty.
+The webhook gets one request per monitor, so its body keeps the shape above.
 
 A notification that fails is logged; it never blocks a check from recording.
 
@@ -349,9 +355,20 @@ incident, so there is no further delay once the threshold trips.
 Every check writes two D1 rows: the monitor's state and its daily rollup.
 Ten monitors at a one-minute interval is about 29,000 rows written a day
 against a free-tier allowance of 100,000. A tick reads the database three times
-and writes it once, however many monitors there are. Each HTTP monitor adds one
-fetch, and the free plan allows 50 subrequests per cron run with D1 calls
-counted, so about 45 monitors fit at any interval.
+and writes it once, however many monitors there are.
+
+The free plan allows 50 outside requests per cron run. Each HTTP check is one,
+each chat target (ntfy, Slack, Discord) is one per run that has alerts, and the
+webhook is one per monitor that changed. With chat alerts only, about 45
+monitors fit even when they all go down at once. With a webhook, keep the
+monitor count under half that, or alerts in a full outage get dropped.
+
+The page keeps 90 days of rollups, so a view reads at most 90 rows per
+monitor. At 10 monitors D1's free reads cover about 5,000 views a day. On a
+custom domain the page and `/api/status` are also cached for 30 seconds in each
+Cloudflare location, so a traffic spike during an outage costs almost nothing.
+Cloudflare does not cache on `workers.dev`, which is one more reason to put the
+page on your own domain.
 
 Keep it that way by keeping the cron path to a fixed number of D1 calls and
 never adding a table that grows with time. `test/run.test.ts` asserts the call

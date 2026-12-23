@@ -46,6 +46,8 @@ const webhookTarget = z.union([httpUrl, z.strictObject({ url: httpUrl, headers, 
 const notify = z
   .strictObject({
     ntfy: target.optional(),
+    slack: target.optional(),
+    discord: target.optional(),
     webhook: webhookTarget.optional(),
   })
   .optional();
@@ -173,7 +175,7 @@ export const configSchema = z.strictObject({
 
 export type RawConfig = z.infer<typeof configSchema>;
 export type Notify = { url: string; headers?: Record<string, string>; secret?: string };
-export type NotifyTargets = { ntfy?: Notify; webhook?: Notify };
+export type NotifyTargets = { ntfy?: Notify; slack?: Notify; discord?: Notify; webhook?: Notify };
 
 export type Monitor = {
   id: string;
@@ -216,9 +218,12 @@ const DEFAULTS = {
   failures_before_alarm: 2,
 };
 
-function normaliseTarget(t: z.infer<typeof webhookTarget> | undefined): Notify | undefined {
-  if (!t) return undefined;
-  return typeof t === "string" ? { url: t } : t;
+function targets(n: z.infer<typeof notify>): NotifyTargets {
+  const out: NotifyTargets = {};
+  for (const [kind, t] of Object.entries(n ?? {})) {
+    if (t) out[kind as keyof NotifyTargets] = typeof t === "string" ? { url: t } : t;
+  }
+  return out;
 }
 
 /**
@@ -282,10 +287,7 @@ export function loadConfig(source: string, env: Record<string, unknown> = {}): C
   }
 
   const c = parsed.data;
-  const globalNotify: NotifyTargets = {
-    ntfy: normaliseTarget(c.notify?.ntfy),
-    webhook: normaliseTarget(c.notify?.webhook),
-  };
+  const globalNotify = targets(c.notify);
 
   const ids = new Set<string>();
   const monitors = c.monitors.map((m) => {
@@ -294,10 +296,7 @@ export function loadConfig(source: string, env: Record<string, unknown> = {}): C
     if (ids.has(id)) throw new ConfigError([`duplicate monitor id "${id}" — ids must be unique`]);
     ids.add(id);
 
-    const own: NotifyTargets = {
-      ntfy: normaliseTarget(m.notify?.ntfy) ?? globalNotify.ntfy,
-      webhook: normaliseTarget(m.notify?.webhook) ?? globalNotify.webhook,
-    };
+    const own = { ...globalNotify, ...targets(m.notify) };
     // Setting only `failing_for` means "alarm on duration", so the consecutive
     // -failure default must not fire first and pre-empt it. An explicit
     // `failures_before_alarm` alongside it keeps both rules, whichever trips first.

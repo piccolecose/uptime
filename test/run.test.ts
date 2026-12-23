@@ -110,6 +110,22 @@ describe("free plan budget", () => {
   });
 });
 
+describe("wide outage", () => {
+  it("alerts a chat target once, however many monitors go down together", async () => {
+    const monitors = Array.from({ length: 40 }, (_, i) => `  - name: M${i}\n    url: https://site.test/${i}`).join(
+      "\n",
+    );
+    const c = loadConfig(`notify:\n  ntfy: https://ntfy.test/topic\nmonitors:\n${monitors}`);
+    const down = () => fakeFetch(Array.from({ length: 40 }, () => new Response(null, { status: 503 })));
+    await runChecks(env.DB, c, NOW, down().impl);
+
+    const second = down();
+    await runChecks(env.DB, c, NOW + 60, second.impl);
+    expect(second.calls.length).toBeLessThanOrEqual(50);
+    expect(notifications(second.calls)).toHaveLength(1);
+  });
+});
+
 describe("retention", () => {
   it("keeps only the rollups the page can show", async () => {
     for (const ago of [WINDOW_DAYS + 1, WINDOW_DAYS - 1]) {
@@ -515,10 +531,40 @@ describe("notify", () => {
     at: NOW,
   });
 
+  it("sends one chat message per target for every monitor that changed in a run", async () => {
+    const c = config(`  - name: Site\n    url: https://site.test/a\n  - name: API\n    url: https://site.test/b`);
+    const [a, b] = c.monitors;
+    const { impl, calls } = fakeFetch([]);
+    await notify([event(a!, "down"), event(b!, "down")], impl);
+
+    const ntfy = calls.filter((x) => x.url === "https://ntfy.test/topic");
+    expect(ntfy).toHaveLength(1);
+    expect(ntfy[0]!.headers.Title).toBe("DOWN: Site, API");
+    expect(ntfy[0]!.body).toBe("Site: unexpected status 503\nAPI: unexpected status 503");
+    expect(calls.filter((x) => x.url === "https://hooks.test/incoming")).toHaveLength(2);
+  });
+
+  it("posts Slack and Discord the message in the shape each expects", async () => {
+    const m = loadConfig(`
+notify:
+  slack: https://hooks.slack.test/T0/B0/x
+  discord: https://discord.test/api/webhooks/1/x
+monitors:
+  - name: Site
+    url: https://site.test/health
+`).monitors[0]!;
+    const { impl, calls } = fakeFetch([]);
+    await notify([event(m, "down")], impl);
+
+    const text = "DOWN Site: unexpected status 503";
+    expect(JSON.parse(calls.find((x) => x.url.includes("slack"))!.body)).toEqual({ text });
+    expect(JSON.parse(calls.find((x) => x.url.includes("discord"))!.body)).toEqual({ content: text });
+  });
+
   it("sends ntfy a loud urgent message when a monitor goes down", async () => {
     const { impl, calls } = fakeFetch([]);
     const m = monitor("");
-    await notify(event(m, "down"), impl);
+    await notify([event(m, "down")], impl);
 
     const ntfy = calls.find((c) => c.url === "https://ntfy.test/topic")!;
     expect(ntfy.headers).toMatchObject({ Title: "DOWN: Site", Priority: "urgent", Tags: "rotating_light" });
@@ -527,7 +573,7 @@ describe("notify", () => {
 
   it("sends ntfy a default priority message on recovery", async () => {
     const { impl, calls } = fakeFetch([]);
-    await notify(event(monitor(""), "up"), impl);
+    await notify([event(monitor(""), "up")], impl);
 
     const ntfy = calls.find((c) => c.url === "https://ntfy.test/topic")!;
     expect(ntfy.headers).toMatchObject({ Title: "RECOVERED: Site", Priority: "default", Tags: "white_check_mark" });
@@ -535,7 +581,7 @@ describe("notify", () => {
 
   it("posts the webhook a JSON body with an ISO timestamp", async () => {
     const { impl, calls } = fakeFetch([]);
-    await notify(event(monitor(""), "down"), impl);
+    await notify([event(monitor(""), "down")], impl);
 
     const hook = calls.find((c) => c.url === "https://hooks.test/incoming")!;
     expect(hook.headers["content-type"]).toBe("application/json");
@@ -564,7 +610,7 @@ monitors:
     url: https://site.test/health
 `).monitors[0]!;
     const { impl, calls } = fakeFetch([]);
-    await notify(event(m, "down"), impl);
+    await notify([event(m, "down")], impl);
 
     expect(calls.find((c) => c.url.startsWith("https://ntfy"))!.headers.Authorization).toBe("Bearer ntfy-secret");
     expect(calls.find((c) => c.url.startsWith("https://hooks"))!.headers["x-key"]).toBe("abc");
@@ -581,7 +627,7 @@ monitors:
     url: https://site.test/health
 `).monitors[0]!;
     const { impl, calls } = fakeFetch([]);
-    await notify(event(m, "down"), impl);
+    await notify([event(m, "down")], impl);
 
     const hook = calls[0]!;
     const key = await crypto.subtle.importKey(
@@ -598,13 +644,13 @@ monitors:
 
   it("fires both targets and reports no errors when both succeed", async () => {
     const { impl, calls } = fakeFetch([]);
-    expect(await notify(event(monitor(""), "down"), impl)).toEqual([]);
+    expect(await notify([event(monitor(""), "down")], impl)).toEqual([]);
     expect(calls.map((c) => c.url).sort()).toEqual(["https://hooks.test/incoming", "https://ntfy.test/topic"]);
   });
 
   it("returns a rejected fetch as an error and still reaches the other target", async () => {
     const { impl, calls } = fakeFetch([new Error("ntfy unreachable")]);
-    const errors = await notify(event(monitor(""), "down"), impl);
+    const errors = await notify([event(monitor(""), "down")], impl);
 
     expect(errors.map((e) => e.message)).toEqual(["ntfy unreachable"]);
     expect(calls).toHaveLength(2);
@@ -612,7 +658,7 @@ monitors:
 
   it("returns a non-2xx response as an error naming the status", async () => {
     const { impl } = fakeFetch([new Response(null, { status: 200 }), new Response(null, { status: 502 })]);
-    const errors = await notify(event(monitor(""), "down"), impl);
+    const errors = await notify([event(monitor(""), "down")], impl);
 
     expect(errors.map((e) => e.message)).toEqual(["notify target returned 502"]);
   });
@@ -620,7 +666,7 @@ monitors:
   it("does nothing for a monitor with no targets", async () => {
     const m = loadConfig("monitors:\n  - name: Site\n    url: https://site.test/health\n").monitors[0]!;
     const { impl, calls } = fakeFetch([]);
-    expect(await notify(event(m, "down"), impl)).toEqual([]);
+    expect(await notify([event(m, "down")], impl)).toEqual([]);
     expect(calls).toHaveLength(0);
   });
 });
