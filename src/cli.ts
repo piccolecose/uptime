@@ -13,7 +13,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse as parseYaml } from "yaml";
-import { ConfigError, loadConfig, type Config } from "./config.ts";
+import { ConfigError, loadConfig, warnings, type Config } from "./config.ts";
 
 const CONFIG = "status.yaml";
 const local = createRequire(import.meta.url);
@@ -75,6 +75,7 @@ function validate(path: string, source: string, env: Record<string, string | und
       console.log(`  ${m.id.padEnd(24)} every ${m.interval}s  ${how}`);
       console.log(`  ${" ".repeat(24)} alarm on ${alarm}`);
     }
+    for (const w of warnings(config)) console.warn(`warning: ${w}`);
     return config;
   } catch (e) {
     if (!(e instanceof ConfigError)) throw e;

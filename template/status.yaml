@@ -42,7 +42,8 @@ notify:
   # webhook:
   #   url: ${WEBHOOK_URL}
   #   headers:
-  #     x-signature: ${WEBHOOK_SECRET}
+  #     authorization: Bearer ${WEBHOOK_TOKEN}
+  #   secret: ${WEBHOOK_SECRET}   # signs each request: x-uptime-signature
 
 monitors:
   - name: Website

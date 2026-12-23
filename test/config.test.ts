@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CONFIG_VERSION, ConfigError, loadConfig, parseDuration, slug } from "../src/config.ts";
+import { CONFIG_VERSION, ConfigError, loadConfig, parseDuration, slug, warnings } from "../src/config.ts";
 
 const minimal = `
 monitors:
@@ -261,5 +261,23 @@ monitors:
     if (a!.type !== "http" || b!.type !== "http") throw new Error("unreachable");
     expect(a!.expectStatus).toEqual([200, 204]);
     expect(b!.expectStatus).toBe("3xx");
+  });
+});
+
+describe("security", () => {
+  it("only links the header to an http or https page", () => {
+    expect(problems(`link: javascript:alert(1)\n${minimal}`)).toEqual([expect.stringMatching(/^link:/)]);
+  });
+
+  it("warns about a heartbeat anyone can ping", () => {
+    const open = loadConfig("monitors:\n  - name: Job\n    type: heartbeat\n    period: 1h\n");
+    expect(warnings(open)).toEqual([expect.stringMatching(/job.*no token/)]);
+    const closed = loadConfig("monitors:\n  - name: Job\n    type: heartbeat\n    period: 1h\n    token: t\n");
+    expect(warnings(closed)).toEqual([]);
+  });
+
+  it("takes a signing secret on the webhook", () => {
+    const c = loadConfig(`notify:\n  webhook:\n    url: https://hooks.test/in\n    secret: s3cret\n${minimal}`);
+    expect(c.monitors[0]!.notify.webhook).toEqual({ url: "https://hooks.test/in", secret: "s3cret" });
   });
 });

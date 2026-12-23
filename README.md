@@ -176,10 +176,12 @@ For things that run on a schedule and have nothing to poll — cron jobs, backup
 queue workers. The job calls your status page when it finishes:
 
 ```sh
-curl -fsS "https://uptime.example.workers.dev/ping/repowarden-daily-scan?token=$HEARTBEAT_TOKEN"
+curl -fsS -H "Authorization: Bearer $HEARTBEAT_TOKEN" https://status.example.com/ping/nightly-backup
 ```
 
-The token can also go in an `Authorization: Bearer` header. If no ping arrives
+`?token=` works too, but a query string ends up in request logs, so prefer the
+header. A heartbeat with no `token` takes pings from anyone, and `uptime lint`
+warns about it. If no ping arrives
 within `period + grace`, an incident opens like any other failure.
 
 A heartbeat that has never been pinged records nothing and never alerts, so you
@@ -201,7 +203,12 @@ notify:
     url: https://hooks.example/incoming
     headers:
       authorization: Bearer ${WEBHOOK_TOKEN}
+    secret: ${WEBHOOK_SECRET} # optional: signs each request
 ```
+
+With `secret` set, every request carries
+`x-uptime-signature: sha256=<hex>`, an HMAC-SHA256 of the raw body keyed with
+the secret. Compute the same on your side and compare before trusting it.
 
 The webhook receives:
 

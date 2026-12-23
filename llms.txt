@@ -120,10 +120,10 @@ For jobs with nothing to poll — crons, backups, queue workers. The job calls t
 status page when it finishes:
 
 ```sh
-curl -fsS "https://status.example.com/ping/nightly-backup?token=$HEARTBEAT_TOKEN"
+curl -fsS -H "Authorization: Bearer $HEARTBEAT_TOKEN" https://status.example.com/ping/nightly-backup
 ```
 
-The token may instead go in an `Authorization: Bearer <token>` header. If no
+The token may instead go in `?token=`, though a query string ends up in logs. If no
 ping arrives within `period + grace`, an incident opens like any other failure.
 
 A heartbeat that has never been pinged records nothing and never alerts, so it
@@ -177,7 +177,7 @@ global one per target, so a monitor can override `ntfy` and still inherit
 | Key | Type | Meaning |
 |---|---|---|
 | `ntfy` | URL or `{ url, headers }` | An [ntfy](https://ntfy.sh) topic URL |
-| `webhook` | URL or `{ url, headers }` | Any endpoint that accepts a JSON POST |
+| `webhook` | URL or `{ url, headers, secret }` | Any endpoint that accepts a JSON POST. With `secret`, each request carries `x-uptime-signature: sha256=<hex>`, an HMAC-SHA256 of the body |
 
 Both fire when an incident opens and again when it resolves. The webhook body:
 
@@ -272,7 +272,8 @@ notify:
   webhook:
     url: ${WEBHOOK_URL}
     headers:
-      x-signature: ${WEBHOOK_SECRET}
+      authorization: Bearer ${WEBHOOK_TOKEN}
+    secret: ${WEBHOOK_SECRET}
 
 monitors:
   - name: Website

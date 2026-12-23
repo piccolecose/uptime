@@ -34,18 +34,19 @@ const expectStatus = z.union([
   z.string().regex(/^[1-5]xx$/, "status class must be one of 1xx…5xx"),
 ]);
 
-const target = z.union([
-  z.string().url(),
-  z.strictObject({
-    url: z.string().url(),
-    headers: z.record(z.string(), z.string()).optional(),
-  }),
-]);
+const httpUrl = z
+  .string()
+  .url()
+  .regex(/^https?:\/\//i, "must be an http or https URL");
+
+const headers = z.record(z.string(), z.string()).optional();
+const target = z.union([httpUrl, z.strictObject({ url: httpUrl, headers })]);
+const webhookTarget = z.union([httpUrl, z.strictObject({ url: httpUrl, headers, secret: z.string().optional() })]);
 
 const notify = z
   .strictObject({
     ntfy: target.optional(),
-    webhook: target.optional(),
+    webhook: webhookTarget.optional(),
   })
   .optional();
 
@@ -140,7 +141,7 @@ export const configSchema = z.strictObject({
   title: z.string().default("Status"),
   description: z.string().optional(),
   /** Link on the header back to your product. */
-  link: z.string().url().optional(),
+  link: httpUrl.optional(),
   /** Days of raw samples to keep. The 90-day view uses daily rollups. */
   retain_days: z.number().int().positive().default(7),
   /**
@@ -171,7 +172,7 @@ export const configSchema = z.strictObject({
 });
 
 export type RawConfig = z.infer<typeof configSchema>;
-export type Notify = { url: string; headers?: Record<string, string> };
+export type Notify = { url: string; headers?: Record<string, string>; secret?: string };
 export type NotifyTargets = { ntfy?: Notify; webhook?: Notify };
 
 export type Monitor = {
@@ -215,9 +216,9 @@ const DEFAULTS = {
   failures_before_alarm: 2,
 };
 
-function normaliseTarget(t: z.infer<typeof target> | undefined): Notify | undefined {
+function normaliseTarget(t: z.infer<typeof webhookTarget> | undefined): Notify | undefined {
   if (!t) return undefined;
-  return typeof t === "string" ? { url: t } : { url: t.url, headers: t.headers };
+  return typeof t === "string" ? { url: t } : t;
 }
 
 /**
@@ -339,4 +340,11 @@ export function loadConfig(source: string, env: Record<string, unknown> = {}): C
     dayDegradedBelow: c.day_degraded_below,
     monitors,
   };
+}
+
+/** Problems that do not stop the page from working but are worth fixing. */
+export function warnings(config: Config): string[] {
+  return config.monitors
+    .filter((m) => m.type === "heartbeat" && !m.token)
+    .map((m) => `${m.id}: heartbeat has no token, so anyone can ping it and keep it green`);
 }

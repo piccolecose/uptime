@@ -570,6 +570,32 @@ monitors:
     expect(calls.find((c) => c.url.startsWith("https://hooks"))!.headers["x-key"]).toBe("abc");
   });
 
+  it("signs the webhook body when a secret is set", async () => {
+    const m = loadConfig(`
+notify:
+  webhook:
+    url: https://hooks.test/incoming
+    secret: s3cret
+monitors:
+  - name: Site
+    url: https://site.test/health
+`).monitors[0]!;
+    const { impl, calls } = fakeFetch([]);
+    await notify(event(m, "down"), impl);
+
+    const hook = calls[0]!;
+    const key = await crypto.subtle.importKey(
+      "raw",
+      new TextEncoder().encode("s3cret"),
+      { name: "HMAC", hash: "SHA-256" },
+      false,
+      ["sign"],
+    );
+    const mac = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(hook.body)));
+    const hex = [...mac].map((b) => b.toString(16).padStart(2, "0")).join("");
+    expect(hook.headers["x-uptime-signature"]).toBe(`sha256=${hex}`);
+  });
+
   it("fires both targets and reports no errors when both succeed", async () => {
     const { impl, calls } = fakeFetch([]);
     expect(await notify(event(monitor(""), "down"), impl)).toEqual([]);

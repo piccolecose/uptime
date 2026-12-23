@@ -13,6 +13,12 @@ export type Env = Cloudflare.Env;
 
 const now = () => Math.floor(Date.now() / 1000);
 
+async function sameSecret(a: string, b: string): Promise<boolean> {
+  const digest = (s: string) => crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
+  const [x, y] = await Promise.all([digest(a), digest(b)]);
+  return crypto.subtle.timingSafeEqual(x, y);
+}
+
 /**
  * The whole status page, built around one `status.yaml`. A deployment is a
  * three-line file that imports its YAML as text and passes it here:
@@ -75,8 +81,8 @@ export function createWorker(source: string) {
     if (!monitor) return c.text("unknown heartbeat monitor\n", 404);
 
     if (monitor.type === "heartbeat" && monitor.token) {
-      const given = c.req.query("token") ?? c.req.header("authorization")?.replace(/^Bearer /i, "");
-      if (given !== monitor.token) return c.text("bad token\n", 401);
+      const given = c.req.header("authorization")?.replace(/^Bearer /i, "") ?? c.req.query("token") ?? "";
+      if (!(await sameSecret(given, monitor.token))) return c.text("bad token\n", 401);
     }
 
     await db.recordPing(c.env.DB, id, now());

@@ -33,17 +33,20 @@ export async function notify(e: Event, fetchImpl: typeof fetch = fetch): Promise
   }
 
   if (webhook) {
+    const body = JSON.stringify({
+      monitor: e.monitor.id,
+      name: e.monitor.name,
+      event: e.event,
+      reason: e.reason,
+      at: new Date(e.at * 1000).toISOString(),
+    });
+    const headers: Record<string, string> = { "content-type": "application/json", ...webhook.headers };
+    if (webhook.secret) headers["x-uptime-signature"] = `sha256=${await hmac(webhook.secret, body)}`;
     jobs.push(
       fetchImpl(webhook.url, {
         method: "POST",
-        headers: { "content-type": "application/json", ...webhook.headers },
-        body: JSON.stringify({
-          monitor: e.monitor.id,
-          name: e.monitor.name,
-          event: e.event,
-          reason: e.reason,
-          at: new Date(e.at * 1000).toISOString(),
-        }),
+        headers,
+        body,
       }),
     );
   }
@@ -54,4 +57,13 @@ export async function notify(e: Event, fetchImpl: typeof fetch = fetch): Promise
     if (!r.value.ok) return [new Error(`notify target returned ${r.value.status}`)];
     return [];
   });
+}
+
+async function hmac(secret: string, body: string): Promise<string> {
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey("raw", enc.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, [
+    "sign",
+  ]);
+  const mac = new Uint8Array(await crypto.subtle.sign("HMAC", key, enc.encode(body)));
+  return Array.from(mac, (b) => b.toString(16).padStart(2, "0")).join("");
 }
