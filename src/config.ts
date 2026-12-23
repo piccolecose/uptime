@@ -27,7 +27,6 @@ const duration = z.union([z.string(), z.number()]).transform((v, ctx) => {
   }
 });
 
-/** `200`, `[200, 204]`, or a class like `2xx`. */
 const expectStatus = z.union([
   z.number().int(),
   z.array(z.number().int()).min(1),
@@ -36,8 +35,7 @@ const expectStatus = z.union([
 
 const httpUrl = z
   .string()
-  .url()
-  .regex(/^https?:\/\//i, "must be an http or https URL");
+  .refine((s) => URL.canParse(s) && /^https?:$/.test(new URL(s).protocol), "must be an http or https URL");
 
 const headers = z.record(z.string(), z.string()).optional();
 const target = z.union([httpUrl, z.strictObject({ url: httpUrl, headers })]);
@@ -52,77 +50,54 @@ const notify = z
   })
   .optional();
 
-const shared = {
-  /** Cards with the same group render together under its name. */
-  group: z.string().min(1).optional(),
+const tuning = {
   interval: duration.optional(),
   timeout: duration.optional(),
-  /** Alarm after this many consecutive failures. */
   failures_before_alarm: z.number().int().positive().optional(),
-  /** Alarm when the current failure streak has lasted at least this long. */
   failing_for: duration.optional(),
-  /** Responses slower than this count as degraded (yellow), not down. */
   degraded_ms: z.number().int().positive().optional(),
+};
+
+const shared = {
+  ...tuning,
+  name: z.string().min(1),
+  id: z
+    .string()
+    .regex(/^[a-z0-9-]+$/, "id must be lowercase a-z, 0-9 and -")
+    .optional(),
+  description: z.string().optional(),
+  group: z.string().min(1).optional(),
   notify,
 };
 
 const httpMonitor = z.strictObject({
-  name: z.string().min(1),
-  id: z
-    .string()
-    .regex(/^[a-z0-9-]+$/, "id must be lowercase a-z, 0-9 and -")
-    .optional(),
-  description: z.string().optional(),
-  type: z.literal("http").optional(),
-  url: z.string().url(),
+  ...shared,
+  type: z.literal("http"),
+  url: httpUrl,
   method: z.string().default("GET"),
-  headers: z.record(z.string(), z.string()).optional(),
+  headers,
   body: z.string().optional(),
   expect_status: expectStatus.optional(),
-  /** Substring the response body must contain. */
   expect_body: z.string().optional(),
-  ...shared,
 });
 
 const heartbeatMonitor = z.strictObject({
-  name: z.string().min(1),
-  id: z
-    .string()
-    .regex(/^[a-z0-9-]+$/, "id must be lowercase a-z, 0-9 and -")
-    .optional(),
-  description: z.string().optional(),
-  type: z.literal("heartbeat"),
-  /** How often the job is expected to ping. */
-  period: duration,
-  /** Extra slack on top of `period` before it counts as missed. */
-  grace: duration.optional(),
-  /** When set, the ping must present it as ?token= or Authorization: Bearer. */
-  token: z.string().optional(),
   ...shared,
+  type: z.literal("heartbeat"),
+  period: duration,
+  grace: duration.optional(),
+  token: z.string().optional(),
 });
 
-const defaults = z.strictObject({
-  interval: duration.optional(),
-  timeout: duration.optional(),
-  expect_status: expectStatus.optional(),
-  failures_before_alarm: z.number().int().positive().optional(),
-  failing_for: duration.optional(),
-  degraded_ms: z.number().int().positive().optional(),
-});
+const defaults = z.strictObject({ ...tuning, expect_status: expectStatus.optional() });
 
 /**
- * The shape of status.yaml this release reads. A breaking change to the file
- * bumps this and adds an upgrader to {@link UPGRADES}, so a file written for
- * an older release keeps working when a deployment picks up the new one —
- * nobody has to edit their config for an update to go through.
+ * A breaking change to status.yaml bumps this and adds an entry to UPGRADES,
+ * which turns version n + 1 into n + 2 on the raw YAML, so old files keep
+ * working without an edit.
  */
 export const CONFIG_VERSION = 1;
 
-/**
- * `UPGRADES[n]` turns a parsed version `n + 1` document into version `n + 2`.
- * Each runs on the raw YAML, before `${VAR}` interpolation and validation.
- * Empty until the first breaking change.
- */
 const UPGRADES: ((doc: Record<string, unknown>) => Record<string, unknown>)[] = [];
 
 function upgrade(doc: unknown): unknown {
@@ -175,26 +150,14 @@ const notice = z.strictObject({
   until: timestamp.optional(),
 });
 
-export const configSchema = z.strictObject({
-  /** Which shape of this file it is. Missing means 1. */
+const configSchema = z.strictObject({
   version: z.number().int().min(1).max(CONFIG_VERSION).default(CONFIG_VERSION),
   title: z.string().default("Status"),
   description: z.string().optional(),
-  /** Link on the header back to your product. */
   link: httpUrl.optional(),
-  /** Days of raw samples to keep. The 90-day view uses daily rollups. */
-  retain_days: z.number().int().positive().default(7),
-  /**
-   * A day's bar turns red only when its pass rate falls below this percentage.
-   * Failures above it colour the day amber. 100 keeps the strict rule: one
-   * failed check in a day is a red day.
-   */
+  /** Accepted so older files still load; nothing reads it. */
+  retain_days: z.number().int().positive().optional(),
   day_down_below: z.number().gt(0).max(100).default(100),
-  /**
-   * A day's bar turns amber only when the share of its checks that passed in
-   * time — not failed, not slower than `degraded_ms` — falls below this
-   * percentage. 100 keeps the strict rule: one slow or failed check is enough.
-   */
   day_degraded_below: z.number().gt(0).max(100).default(100),
   theme: theme.default({ mode: "auto" }),
   show_powered_by: z.boolean().default(true),
@@ -204,18 +167,14 @@ export const configSchema = z.strictObject({
   notify,
   monitors: z
     .array(
-      // The discriminator is matched before defaults are applied, so `type`
-      // has to exist by the time the union sees it. HTTP is the common case
-      // and stays optional in the YAML.
       z.preprocess(
         (v) => (v && typeof v === "object" && !("type" in v) ? { ...v, type: "http" } : v),
-        z.discriminatedUnion("type", [httpMonitor.extend({ type: z.literal("http") }), heartbeatMonitor]),
+        z.discriminatedUnion("type", [httpMonitor, heartbeatMonitor]),
       ),
     )
     .min(1, "at least one monitor is required"),
 });
 
-export type RawConfig = z.infer<typeof configSchema>;
 export type Notify = { url: string; headers?: Record<string, string>; secret?: string };
 export type NotifyTargets = { ntfy?: Notify; slack?: Notify; discord?: Notify; webhook?: Notify };
 
@@ -226,7 +185,6 @@ export type Monitor = {
   group?: string;
   interval: number;
   timeout: number;
-  /** Undefined when only `failing_for` is configured. */
   failuresBeforeAlarm?: number;
   failingFor?: number;
   degradedMs?: number;
@@ -251,7 +209,6 @@ export type Config = {
   title: string;
   description?: string;
   link?: string;
-  retainDays: number;
   dayDownBelow: number;
   dayDegradedBelow: number;
   theme: Theme;
@@ -276,10 +233,7 @@ function targets(n: z.infer<typeof notify>): NotifyTargets {
   return out;
 }
 
-/**
- * Replace `${VAR}` in every string with the matching env value. Runs after the
- * YAML parse so a secret containing `:` or `#` can't corrupt the document.
- */
+/** Runs after parsing, so a secret containing `:` or `#` cannot break the YAML. */
 function interpolate<T>(value: T, env: Record<string, unknown>, missing: Set<string>): T {
   if (typeof value === "string") {
     return value.replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (_, name: string) => {
@@ -307,10 +261,7 @@ export class ConfigError extends Error {
   }
 }
 
-/**
- * Parse and validate the YAML config. Throws {@link ConfigError} with one
- * human-readable line per problem — this is what `uptime lint` prints.
- */
+/** Throws ConfigError with one readable line per problem. */
 export function loadConfig(source: string, env: Record<string, unknown> = {}): Config {
   let doc: unknown;
   try {
@@ -323,8 +274,6 @@ export function loadConfig(source: string, env: Record<string, unknown> = {}): C
   const missing = new Set<string>();
   const interpolated = interpolate(upgrade(doc), env, missing);
 
-  // Before the schema runs: an unset variable collapses to "", and "Invalid
-  // URL" is a much worse error than naming the secret you forgot to set.
   if (missing.size > 0) {
     throw new ConfigError(
       [...missing].map((n) => `\${${n}} is referenced but not set — add it with \`wrangler secret put ${n}\``),
@@ -347,9 +296,7 @@ export function loadConfig(source: string, env: Record<string, unknown> = {}): C
     ids.add(id);
 
     const own = { ...globalNotify, ...targets(m.notify) };
-    // Setting only `failing_for` means "alarm on duration", so the consecutive
-    // -failure default must not fire first and pre-empt it. An explicit
-    // `failures_before_alarm` alongside it keeps both rules, whichever trips first.
+    // With only `failing_for` set, the count default would trip first and pre-empt it.
     const failingFor = m.failing_for ?? c.defaults.failing_for;
     const failures = m.failures_before_alarm ?? c.defaults.failures_before_alarm;
     const base = {
@@ -385,7 +332,6 @@ export function loadConfig(source: string, env: Record<string, unknown> = {}): C
     title: c.title,
     description: c.description,
     link: c.link,
-    retainDays: c.retain_days,
     dayDownBelow: c.day_down_below,
     dayDegradedBelow: c.day_degraded_below,
     theme: c.theme,
@@ -396,7 +342,7 @@ export function loadConfig(source: string, env: Record<string, unknown> = {}): C
   };
 }
 
-/** Problems that do not stop the page from working but are worth fixing. */
+/** Problems that do not stop the page working but are worth fixing. */
 export function warnings(config: Config): string[] {
   return config.monitors
     .filter((m) => m.type === "heartbeat" && !m.token)

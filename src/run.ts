@@ -12,7 +12,6 @@ export type RunResult = {
   reason?: string;
 };
 
-/** How many recent samples the alarm rules need to see. */
 function windowSize(m: Monitor): number {
   const byCount = (m.failuresBeforeAlarm ?? 1) + 1;
   const byDuration = m.failingFor ? Math.ceil(m.failingFor / m.interval) + 2 : 0;
@@ -20,13 +19,8 @@ function windowSize(m: Monitor): number {
 }
 
 /**
- * One cron tick: check every monitor whose interval has elapsed, record all the
- * results in one batch, then open or resolve incidents and notify on the
- * transitions.
- *
- * Monitors are independent — one that throws is logged and the rest continue.
- * D1 calls count as subrequests and the free plan allows 50 a run, so the
- * database is touched a fixed handful of times however many monitors there are.
+ * One cron tick. The database is read and written a fixed number of times
+ * however many monitors there are, which test/run.test.ts holds it to.
  */
 export async function runChecks(
   d1: D1Database,
@@ -40,9 +34,7 @@ export async function runChecks(
     db.getHeartbeats(d1),
   ]);
 
-  // A cron minute never lands exactly on the interval boundary, so a 60s
-  // monitor checked at :00.4 would be skipped at :00.9 and run every other
-  // minute. The slack makes "due" mean "due within this tick".
+  // A tick never lands exactly on the boundary; without slack a 60s monitor runs every other minute.
   const slack = 5;
   const due = config.monitors.filter((m) => {
     const at = states.get(m.id)?.ts;
@@ -88,7 +80,6 @@ async function checkOne(
   fetchImpl: typeof fetch,
 ): Promise<Checked | null> {
   const sample = m.type === "http" ? await runHttpCheck(m, fetchImpl) : checkHeartbeat(m, lastPing, now);
-  // A heartbeat that has never been pinged has no data yet.
   if (sample === null) return null;
 
   const latest: RecentSample = { ts: now, ok: sample.ok ? 1 : 0, degraded: sample.ok && sample.degraded ? 1 : 0 };

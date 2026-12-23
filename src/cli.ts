@@ -1,7 +1,4 @@
 #!/usr/bin/env node
-// The `uptime` command, shipped in the package so it updates with it. A
-// deployment's own repository only calls it; the logic lives here.
-//
 //   uptime lint [status.yaml]    validate the config the way the Worker does
 //   uptime check                 lint, build, then boot the Worker and load it
 //   uptime init [dir]            start a new deployment from the template
@@ -21,9 +18,7 @@ const CONFIG = "status.yaml";
 const REPO = "https://github.com/piccolecose/uptime";
 const local = createRequire(import.meta.url);
 
-// Read at run time rather than imported: this file runs straight from src/
-// under Node as well as from dist/, and both sit one level below the
-// package's own package.json.
+// Read at run time: this runs from src/ and from dist/, both one level below package.json.
 const VERSION: string = local("../package.json").version;
 
 function read(path: string): string {
@@ -39,10 +34,7 @@ function fail(message: string): never {
   process.exit(1);
 }
 
-/**
- * The same `.dev.vars` wrangler reads, so `${VAR}` resolves locally without
- * exporting anything. A real environment variable still wins.
- */
+/** The `.dev.vars` wrangler reads. A real environment variable wins. */
 function devVars(): Record<string, string> {
   if (!existsSync(".dev.vars")) return {};
   const out: Record<string, string> = {};
@@ -53,13 +45,12 @@ function devVars(): Record<string, string> {
   return out;
 }
 
-/** Every `${VAR}` the file uses, set or not. Parsed, so comments don't count. */
+/** Parsed first, so a `${VAR}` in a comment does not count. */
 function referencedVars(source: string): string[] {
   const text = JSON.stringify(parseYaml(source) ?? null);
   return [...new Set([...text.matchAll(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g)].map((m) => m[1]!))];
 }
 
-/** Validates and prints the monitors, or prints every problem and exits. */
 function validate(path: string, source: string, env: Record<string, string | undefined>): Config {
   try {
     const config = loadConfig(source, env);
@@ -92,7 +83,7 @@ function lint(path = CONFIG) {
   validate(path, read(path), { ...devVars(), ...process.env });
 }
 
-/** wrangler ships as a dependency of this package, so resolve it from here. */
+/** wrangler is a dependency of this package, so resolve it from here. */
 function wrangler(args: string[], opts: { quiet?: boolean } = {}) {
   const pkg = local.resolve("wrangler/package.json");
   const bin = join(pkg, "..", "bin", "wrangler.js");
@@ -126,13 +117,8 @@ async function get(url: string): Promise<Response | undefined> {
 }
 
 /**
- * Proves an update works with this config before it merges: the same
- * validation the Worker runs, the same build a deploy runs, then the Worker
- * itself booted locally against an empty database — which also exercises the
- * migrations — and its page and /health loaded.
- *
- * Secrets are not needed to prove any of that, and CI does not have them, so
- * an unset or empty `${VAR}` is filled with a placeholder rather than failing.
+ * Lints, builds, boots the Worker against an empty database and loads its page
+ * and /health. CI has no secrets, so unset `${VAR}`s get placeholders.
  */
 async function check() {
   const source = read(CONFIG);
@@ -213,7 +199,6 @@ async function ask(
 
 const isHttpUrl = (s: string) => URL.canParse(s) && /^https?:$/.test(new URL(s).protocol);
 
-/** Asks for a title and the first URL to watch, and writes a status.yaml around them. */
 async function personalise(path: string) {
   const rl = createInterface({ input: process.stdin, output: process.stdout });
   try {
@@ -236,10 +221,7 @@ monitors:
   }
 }
 
-/**
- * Copies the template into `dir`. npm will not publish a file called
- * `.gitignore`, so the package carries it as `gitignore`.
- */
+/** npm will not publish `.gitignore`, so the package carries it as `gitignore`. */
 async function init(dir = "uptime") {
   if (existsSync(dir) && readdirSync(dir).length > 0) fail(`${dir} already exists and is not empty`);
   const template = join(fileURLToPath(import.meta.url), "..", "..", "template");

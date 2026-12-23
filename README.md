@@ -153,7 +153,8 @@ reaches HTTP monitors.
 
 Durations are `500ms`, `30s`, `5m`, `24h`, `2d`, or a bare number of seconds.
 
-Redirects are followed. Latency is measured after the body is read.
+Redirects are followed. With `expect_body` set, latency includes reading the
+body; without it, latency is the time to the response headers.
 
 ### Alarm rules
 

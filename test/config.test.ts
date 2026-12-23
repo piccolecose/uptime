@@ -70,7 +70,6 @@ describe("loadConfig", () => {
   it("applies defaults", () => {
     const c = loadConfig(minimal);
     expect(c.title).toBe("Status");
-    expect(c.retainDays).toBe(7);
     const m = c.monitors[0]!;
     expect(m.id).toBe("my-site");
     expect(m.interval).toBe(60);

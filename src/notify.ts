@@ -10,11 +10,9 @@ export type Event = {
 type Chat = "ntfy" | "slack" | "discord";
 
 /**
- * Chat targets get one message per target for all of a run's events, so a wide
- * outage costs a few requests rather than a few per monitor. The webhook gets
- * one request per event, which keeps its body a single, stable shape.
- *
- * Failures are returned rather than thrown: a dead target must not stop a run.
+ * One chat message per target for a whole run, so a wide outage stays inside
+ * the subrequest limit. The webhook keeps one request per event. Failures are
+ * returned, never thrown.
  */
 export async function notify(events: Event[], fetchImpl: typeof fetch = fetch): Promise<Error[]> {
   const jobs: Promise<Response>[] = [];
