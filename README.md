@@ -26,25 +26,29 @@ through, no per-monitor pricing, no vendor holding your incident history.
 
 ## Quick start
 
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/piccolecose/uptime/tree/main/template)
+
+The button copies the template into a new GitHub repository, creates the
+database and deploys it. Edit `status.yaml` in that repository and every push
+deploys again. It takes about five minutes and runs on Cloudflare's free plan.
+
+Or from a terminal:
+
 ```sh
-npm create uptime my-status && cd my-status
-npm install
-npx wrangler d1 create uptime     # copy the database_id into wrangler.jsonc
-# edit status.yaml, then
-npm run lint
+npm create uptime my-status   # asks for a title and a URL to watch
+cd my-status && npm install
+npm run dev                   # http://localhost:8787
 ```
+
+Push that directory to GitHub, then import the repository in the Cloudflare
+dashboard under **Workers & Pages → Create → Import a repository** with the
+default build settings. The first deploy creates the D1 database and the Worker
+creates its own tables, so there is nothing to set up by hand.
 
 That directory is your whole status page: `status.yaml`, a three-line
 `worker.js`, `wrangler.jsonc`, and a workflow that keeps it up to date.
 Everything else comes from the [`@piccolecose/uptime`](https://www.npmjs.com/package/@piccolecose/uptime)
-package.
-
-Push it to a GitHub repository, then connect that repository in the Cloudflare
-dashboard under **Workers & Pages → Create → Import a repository**. Leave the
-build settings at their defaults. Every push to `main` deploys, and the Worker
-creates its own tables on the first request — there is no migration step.
-
-Your page is live at `https://uptime.<your-subdomain>.workers.dev`.
+package. Your page is live at `https://uptime.<your-subdomain>.workers.dev`.
 
 To put it on your own domain, add a route to `wrangler.jsonc` and push —
 wrangler creates the DNS record for you, as long as the zone is already in the

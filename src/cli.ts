@@ -9,6 +9,8 @@ import { spawn } from "node:child_process";
 import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { createServer } from "node:net";
+import { createInterface, type Interface } from "node:readline/promises";
+import { styleText } from "node:util";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -16,6 +18,7 @@ import { parse as parseYaml } from "yaml";
 import { ConfigError, loadConfig, warnings, type Config } from "./config.ts";
 
 const CONFIG = "status.yaml";
+const REPO = "https://github.com/piccolecose/uptime";
 const local = createRequire(import.meta.url);
 
 // Read at run time rather than imported: this file runs straight from src/
@@ -192,11 +195,52 @@ async function check() {
   console.log(`\nuptime ${VERSION} works with this ${CONFIG}`);
 }
 
+async function ask(
+  rl: Interface,
+  question: string,
+  fallback: string,
+  valid: (s: string) => boolean = () => true,
+): Promise<string> {
+  for (;;) {
+    const answer = (
+      await rl.question(`${styleText("cyan", "?")} ${question} ${styleText("dim", `(${fallback})`)} `)
+    ).trim();
+    if (!answer) return fallback;
+    if (valid(answer)) return answer;
+    console.log(styleText("red", `  not valid: ${answer}`));
+  }
+}
+
+const isHttpUrl = (s: string) => URL.canParse(s) && /^https?:$/.test(new URL(s).protocol);
+
+/** Asks for a title and the first URL to watch, and writes a status.yaml around them. */
+async function personalise(path: string) {
+  const rl = createInterface({ input: process.stdin, output: process.stdout });
+  try {
+    const title = await ask(rl, "Page title", "Status");
+    const url = await ask(rl, "First URL to watch", "https://example.com", isHttpUrl);
+    const source = read(path);
+    const head = source.slice(0, source.indexOf("\nmonitors:"));
+    writeFileSync(
+      path,
+      `${head.replace(/^title: .*$/m, `title: ${JSON.stringify(title)}`).replace(/^link: .*$/m, `link: ${new URL(url).origin}`)}
+monitors:
+  - name: Website
+    url: ${url}
+
+  # More monitor types and options: ${REPO}#monitor-options
+`,
+    );
+  } finally {
+    rl.close();
+  }
+}
+
 /**
  * Copies the template into `dir`. npm will not publish a file called
- * `.gitignore`, so the template carries it as `gitignore`.
+ * `.gitignore`, so the package carries it as `gitignore`.
  */
-function init(dir = "uptime") {
+async function init(dir = "uptime") {
   if (existsSync(dir) && readdirSync(dir).length > 0) fail(`${dir} already exists and is not empty`);
   const template = join(fileURLToPath(import.meta.url), "..", "..", "template");
   cpSync(template, dir, { recursive: true });
@@ -207,13 +251,19 @@ function init(dir = "uptime") {
   pkg.dependencies["@piccolecose/uptime"] = `^${VERSION}`;
   writeFileSync(pkgPath, JSON.stringify(pkg, null, 2) + "\n");
 
-  console.log(`created ${dir}. Next:
+  if (process.stdin.isTTY) await personalise(join(dir, CONFIG));
 
-  cd ${dir}
-  npm install
-  npx wrangler d1 create uptime     paste the database_id into wrangler.jsonc
-  # edit status.yaml, then push to a GitHub repository
-  # and connect it in Cloudflare: Workers & Pages > Create > Import a repository`);
+  const step = (cmd: string, why: string) => `  ${styleText("bold", cmd.padEnd(18))}${styleText("dim", why)}`;
+  console.log(`
+${styleText("green", "✓")} created ${dir}
+
+${step(`cd ${dir}`, "")}
+${step("npm install", "")}
+${step("npm run dev", "see it at http://localhost:8787")}
+
+Then push it to GitHub and import the repository in Cloudflare under
+Workers & Pages > Create > Import a repository. The first deploy creates the
+database.`);
 }
 
 const [command, ...args] = process.argv.slice(2);
@@ -225,7 +275,7 @@ switch (command) {
     await check().catch((e: Error) => fail(e.message));
     break;
   case "init":
-    init(args[0]);
+    await init(args[0]);
     break;
   default:
     fail(`usage: uptime <lint [file] | check | init [dir]>`);
