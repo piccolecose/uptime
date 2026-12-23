@@ -1,7 +1,7 @@
 # uptime
 
-[![CI](https://github.com/joshghent/uptime/actions/workflows/ci.yml/badge.svg)](https://github.com/joshghent/uptime/actions/workflows/ci.yml)
-[![Latest release](https://img.shields.io/github/v/release/joshghent/uptime?sort=semver)](https://github.com/joshghent/uptime/releases)
+[![CI](https://github.com/piccolecose/uptime/actions/workflows/ci.yml/badge.svg)](https://github.com/piccolecose/uptime/actions/workflows/ci.yml)
+[![Latest release](https://img.shields.io/github/v/release/piccolecose/uptime?sort=semver)](https://github.com/piccolecose/uptime/releases)
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
 
 A status page that runs on Cloudflare Workers and D1. Your monitors live in one
@@ -301,7 +301,7 @@ schedule of its own, so it does not stop when the repository goes quiet.
 
 Minor and patch releases merge themselves. A major waits for you: its notes in
 [CHANGELOG.md](CHANGELOG.md) and on the
-[releases page](https://github.com/joshghent/uptime/releases) have a section
+[releases page](https://github.com/piccolecose/uptime/releases) have a section
 marked **Action required** that says what to do. A change to the shape of
 `status.yaml` is not one of those — older files keep working.
 

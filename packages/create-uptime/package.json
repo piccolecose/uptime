@@ -5,7 +5,7 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/joshghent/uptime.git",
+    "url": "git+https://github.com/piccolecose/uptime.git",
     "directory": "packages/create-uptime"
   },
   "type": "module",

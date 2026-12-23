@@ -63,7 +63,7 @@ jobs:
           v="$(jq -r .version package.json)"
           for got in \
             "$(jq -r .version packages/create-uptime/package.json)" \
-            "$(jq -r '.dependencies["@joshghent/uptime"]' packages/create-uptime/package.json)"; do
+            "$(jq -r --arg name "$(jq -r .name package.json)" '.dependencies[$name]' packages/create-uptime/package.json)"; do
             if [ "$got" != "$v" ]; then
               echo "::error::create-uptime says $got, the package is $v"
               exit 1

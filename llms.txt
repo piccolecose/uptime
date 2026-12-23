@@ -2,7 +2,7 @@
 
 > An open-source status page that runs on Cloudflare Workers and D1. Monitors
 > are declared in one YAML file, checked by a cron, rendered server-side.
-> Source: https://github.com/joshghent/uptime (MIT)
+> Source: https://github.com/piccolecose/uptime (MIT)
 
 This file is served by every deployment at `/llms.txt`. It is the whole
 reference: endpoints, JSON shape, and every configuration key.
@@ -314,4 +314,4 @@ releases; majors wait for a human and their release notes say what to do.
 
 Cloudflare's free tier covers a handful of monitors. Full setup, custom domains,
 cost notes and development instructions are in the README:
-https://github.com/joshghent/uptime#readme
+https://github.com/piccolecose/uptime#readme
