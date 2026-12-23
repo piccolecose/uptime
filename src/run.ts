@@ -2,6 +2,7 @@ import { checkHeartbeat, dayKey, evaluate, runHttpCheck, type RecentSample, type
 import type { Config, Monitor } from "./config.ts";
 import * as db from "./db.ts";
 import { notify } from "./notify.ts";
+import { WINDOW_DAYS } from "./status.ts";
 
 export type RunResult = {
   monitor: string;
@@ -64,10 +65,8 @@ export async function runChecks(
 
   const results = await Promise.all(checked.map((c) => settle(d1, c, now, open.has(c.monitor.id), fetchImpl)));
 
-  // Hourly, not every tick. Retention is a housekeeping job; running it 1,440
-  // times a day to delete the same nothing is pure cost.
   if (Math.floor(now / 60) % 60 === 0) {
-    await db.pruneDaily(d1, dayKey(now - 365 * 86400));
+    await db.pruneDaily(d1, dayKey(now - WINDOW_DAYS * 86400));
   }
   return results;
 }

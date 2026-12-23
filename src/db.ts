@@ -82,10 +82,15 @@ export async function openIncidents(db: D1Database): Promise<Map<string, Inciden
   return new Map(results.map((i) => [i.monitor, i]));
 }
 
-export async function recentIncidents(db: D1Database, since: number, limit = 20): Promise<Incident[]> {
+export async function recentIncidents(db: D1Database, since: number, perMonitor: number): Promise<Incident[]> {
   const { results } = await db
-    .prepare(`SELECT * FROM incidents WHERE started_at >= ? ORDER BY started_at DESC LIMIT ?`)
-    .bind(since, limit)
+    .prepare(
+      `SELECT id, monitor, started_at, resolved_at, reason FROM (
+         SELECT *, ROW_NUMBER() OVER (PARTITION BY monitor ORDER BY started_at DESC) AS n
+         FROM incidents WHERE started_at >= ?
+       ) WHERE n <= ? ORDER BY started_at DESC`,
+    )
+    .bind(since, perMonitor)
     .all<Incident>();
   return results;
 }
@@ -151,7 +156,6 @@ export async function migrationApplied(db: D1Database, name: string): Promise<bo
   }
 }
 
-/** The page only reads 90 days; a year of rollups is plenty of headroom. */
 export function pruneDaily(db: D1Database, beforeDay: string) {
   return db.prepare(`DELETE FROM daily WHERE day < ?`).bind(beforeDay).run();
 }

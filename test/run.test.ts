@@ -5,7 +5,7 @@ import * as db from "../src/db.ts";
 import { dayKey } from "../src/check.ts";
 import { notify } from "../src/notify.ts";
 import { runChecks } from "../src/run.ts";
-import { buildStatus, dayStart, EVENT_LIMIT } from "../src/status.ts";
+import { buildStatus, dayStart, EVENT_LIMIT, WINDOW_DAYS } from "../src/status.ts";
 
 const NOW = 1_800_000_000;
 
@@ -107,6 +107,22 @@ describe("free plan budget", () => {
     // 40 fetches plus these must stay under the 50-subrequest cap.
     expect(m.calls).toBeLessThanOrEqual(5);
     expect(m.written).toBeLessThanOrEqual(2 * 40);
+  });
+});
+
+describe("retention", () => {
+  it("keeps only the rollups the page can show", async () => {
+    for (const ago of [WINDOW_DAYS + 1, WINDOW_DAYS - 1]) {
+      await env.DB.prepare("INSERT INTO daily (monitor, day, ok, fail) VALUES ('site', ?, 100, 0)")
+        .bind(dayKey(NOW - ago * 86400))
+        .run();
+    }
+    await runChecks(env.DB, site(), NOW, fakeFetch([]).impl);
+
+    const { results } = await env.DB.prepare("SELECT day FROM daily WHERE monitor = 'site' ORDER BY day").all<{
+      day: string;
+    }>();
+    expect(results.map((r) => r.day)).toEqual([dayKey(NOW - (WINDOW_DAYS - 1) * 86400), dayKey(NOW)]);
   });
 });
 
@@ -458,6 +474,30 @@ monitors:
     expect(list.filter((e) => e.monitor === "noisy")).toHaveLength(EVENT_LIMIT);
     // The quiet monitor's single old event survives the noise.
     expect(list.filter((e) => e.monitor === "quiet")).toHaveLength(1);
+  });
+
+  it("keeps a quiet monitor's incident when a noisy one has many", async () => {
+    const c = config(`
+  - name: Noisy
+    url: https://site.test/noisy
+  - name: Quiet
+    url: https://site.test/quiet
+`);
+    await env.DB.prepare(
+      "INSERT INTO incidents (monitor, started_at, resolved_at, reason) VALUES ('quiet', ?, ?, 'old')",
+    )
+      .bind(NOW - 80 * 86400, NOW - 80 * 86400 + 600)
+      .run();
+    for (let i = 0; i < EVENT_LIMIT + 10; i++) {
+      await env.DB.prepare(
+        "INSERT INTO incidents (monitor, started_at, resolved_at, reason) VALUES ('noisy', ?, ?, 'x')",
+      )
+        .bind(NOW - i * 3600, NOW - i * 3600 + 60)
+        .run();
+    }
+
+    const list = await events(c);
+    expect(list.filter((e) => e.monitor === "quiet" && e.kind === "incident")).toHaveLength(1);
   });
 
   it("ignores days that fell out of the 90-day window", async () => {

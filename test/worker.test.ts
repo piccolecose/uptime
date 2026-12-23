@@ -16,7 +16,7 @@ if (!heartbeat || heartbeat.type !== "heartbeat") throw new Error("status.yaml n
 
 const get = async (path: string, init?: RequestInit) => {
   const ctx = createExecutionContext();
-  const res = await worker.fetch(new Request(`https://status.test${path}`, init), env, ctx);
+  const res = await worker.fetch(new Request(`https://${crypto.randomUUID()}.status.test${path}`, init), env, ctx);
   await waitOnExecutionContext(ctx);
   return res;
 };
@@ -71,6 +71,23 @@ describe("GET /", () => {
     const html = await get("/").then((r) => r.text());
     expect(html).not.toContain("<script>alert(1)</script>");
     expect(html).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
+  });
+});
+
+describe("caching", () => {
+  it("serves a repeat request from the cache instead of the database", async () => {
+    const url = `https://${crypto.randomUUID()}.status.test/api/status`;
+    const fetchOnce = async () => {
+      const ctx = createExecutionContext();
+      const res = await worker.fetch(new Request(url), env, ctx);
+      await waitOnExecutionContext(ctx);
+      return res.json<{ incidents: unknown[] }>();
+    };
+    expect((await fetchOnce()).incidents).toHaveLength(0);
+    await env.DB.prepare("INSERT INTO incidents (monitor, started_at, reason) VALUES (?, ?, 'x')")
+      .bind(http.id, 1)
+      .run();
+    expect((await fetchOnce()).incidents).toHaveLength(0);
   });
 });
 
@@ -277,7 +294,7 @@ describe("scheduled", () => {
 describe("failures", () => {
   const request = async (w: ReturnType<typeof createWorker>, path: string, e: Env) => {
     const ctx = createExecutionContext();
-    const res = await w.fetch(new Request(`https://status.test${path}`), e, ctx);
+    const res = await w.fetch(new Request(`https://${crypto.randomUUID()}.status.test${path}`), e, ctx);
     await waitOnExecutionContext(ctx);
     return res;
   };

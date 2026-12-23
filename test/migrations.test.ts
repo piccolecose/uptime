@@ -121,7 +121,7 @@ describe("a new deployment", () => {
     const worker = createWorker(source);
     const get = async (path: string) => {
       const ctx = createExecutionContext();
-      const res = await worker.fetch(new Request(`https://status.test${path}`), env, ctx);
+      const res = await worker.fetch(new Request(`https://${crypto.randomUUID()}.status.test${path}`), env, ctx);
       await waitOnExecutionContext(ctx);
       return res;
     };

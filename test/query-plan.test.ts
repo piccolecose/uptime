@@ -22,9 +22,8 @@ describe("hot-path query plans", () => {
     expect(detail).toMatch(/monitor_state/);
   });
 
-  it("reads the 90-day window from the daily rollups by primary key range", async () => {
+  it("reads the daily rollups, which retention bounds to the 90-day window", async () => {
     const detail = await plan(`SELECT monitor, day, ok, fail, degraded FROM daily WHERE day >= ?`, "2026-01-01");
-    // Small table (monitors x 365 at most), so a scan here is bounded and fine.
     expect(detail).toMatch(/daily/);
   });
 

@@ -1,4 +1,4 @@
-import type { State } from "./check.ts";
+import { formatDuration, type State } from "./check.ts";
 import type { Day, EventKind, MonitorStatus, Status, StatusEvent } from "./status.ts";
 import tokensCss from "./tokens.css";
 import appCss from "./app.css";
@@ -142,7 +142,7 @@ function banner(s: Status): string {
 function eventRow(e: StatusEvent): string {
   const when =
     e.kind === "incident"
-      ? `${stamp(e.at)} · ${e.until === null ? "ongoing" : `lasted ${ago(e.until - e.at).replace(" ago", "")}`}`
+      ? `${stamp(e.at)} · ${e.until === null ? "ongoing" : `lasted ${formatDuration(e.until - e.at)}`}`
       : dayStamp(e.day!);
 
   return `<li class="event event--${e.kind}">
@@ -214,7 +214,7 @@ export function renderPage(s: Status, monitor?: string | null): string {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="refresh" content="60">
+<meta http-equiv="refresh" content="120">
 <title>${title}</title>
 ${s.description ? `<meta name="description" content="${esc(s.description)}">` : ""}
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ctext y='19' font-size='20'%3E%E2%9A%A1%3C/text%3E%3C/svg%3E">

@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { cache } from "hono/cache";
 import { ConfigError, loadConfig, type Config } from "./config.ts";
 import * as db from "./db.ts";
 import { esc, renderPage } from "./page.ts";
@@ -50,18 +51,18 @@ export function createWorker(source: string) {
     await next();
   });
 
-  app.get("/", async (c) => {
+  const pageCache = cache({ cacheName: "uptime", cacheControl: "public, max-age=30", onCacheNotAvailable: false });
+
+  app.get("/", pageCache, async (c) => {
     const status = await buildStatus(c.env.DB, getConfig(c.env), now());
     // `?monitor=` filters the event history to one service. The page validates
     // it against the config, so an unknown id renders the unfiltered page.
-    return c.html(renderPage(status, c.req.query("monitor")), 200, {
-      "cache-control": "public, max-age=30",
-    });
+    return c.html(renderPage(status, c.req.query("monitor")));
   });
 
-  app.get("/api/status", async (c) => {
+  app.get("/api/status", pageCache, async (c) => {
     const status = await buildStatus(c.env.DB, getConfig(c.env), now());
-    return c.json(status, 200, { "cache-control": "public, max-age=30", "access-control-allow-origin": "*" });
+    return c.json(status, 200, { "access-control-allow-origin": "*" });
   });
 
   /**
