@@ -10,6 +10,18 @@ merge into your status page by themselves once its check passes, so they never
 need a hand; migrations and changes to the shape of `status.yaml` are handled
 for you. A major waits for you, and says what to do.
 
+## [2.2.0](https://github.com/piccolecose/uptime/compare/v2.1.8...v2.2.0) (2026-12-24)
+
+
+### Added
+
+* one-click deploy, theming, Slack and Discord alerts, and review fixes ([#53](https://github.com/piccolecose/uptime/issues/53)) ([6071308](https://github.com/piccolecose/uptime/commit/607130835e999b317470f1099964ad155e389696))
+
+
+### Fixed
+
+* **deps:** bump the npm group with 7 updates ([#52](https://github.com/piccolecose/uptime/issues/52)) ([9a09284](https://github.com/piccolecose/uptime/commit/9a09284a270e5daa51028465cee4d8501a448b80))
+
 ## [2.1.8](https://github.com/piccolecose/uptime/compare/v2.1.7...v2.1.8) (2026-12-15)
 
 
