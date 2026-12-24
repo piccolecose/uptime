@@ -39,7 +39,7 @@ jobs:
     steps:
       - id: update
         uses: dependabot/fetch-metadata@v2
-      - if: steps.update.outputs.dependency-names == '@joshghent/uptime' && steps.update.outputs.update-type != 'version-update:semver-major'
+      - if: steps.update.outputs.dependency-names == '@piccolecose/uptime' && steps.update.outputs.update-type != 'version-update:semver-major'
         run: gh pr merge --squash "$PR"
         env:
           GH_TOKEN: ${{ github.token }}

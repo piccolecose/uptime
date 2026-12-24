@@ -7,7 +7,7 @@ first — it is cheaper to disagree about an idea than about a diff.
 ## Getting set up
 
 ```sh
-git clone https://github.com/joshghent/uptime && cd uptime
+git clone https://github.com/piccolecose/uptime && cd uptime
 pnpm install
 pnpm dev                    # http://localhost:8787
 ```

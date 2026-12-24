@@ -20,16 +20,9 @@
   // lives in git, not in a database — editing it means a deploy.
   "rules": [{ "type": "Text", "globs": ["**/*.yaml"], "fallthrough": true }],
 
-  // The Worker creates and updates its own tables on first use, so there is
-  // nothing to migrate by hand — now or after an update.
-  "d1_databases": [
-    {
-      "binding": "DB",
-      "database_name": "uptime",
-      // From `npx wrangler d1 create uptime`.
-      "database_id": "REPLACE_WITH_YOUR_D1_DATABASE_ID",
-    },
-  ],
+  // The first deploy creates this database, and the Worker creates its own
+  // tables on first use. Nothing to set up or migrate by hand.
+  "d1_databases": [{ "binding": "DB", "database_name": "uptime" }],
 
   // The cron fires every minute; each monitor is skipped unless its own
   // `interval` has elapsed.

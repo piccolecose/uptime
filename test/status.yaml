@@ -1,0 +1,38 @@
+version: 1
+
+title: Acme Status
+description: Live availability for everything we run.
+link: https://acme.com
+
+defaults:
+  interval: 1m
+  timeout: 10s
+  expect_status: 2xx
+  failures_before_alarm: 2
+
+notify:
+  ntfy: ${NTFY_URL}
+
+monitors:
+  - name: Website
+    url: https://acme.com
+    description: Marketing site and checkout
+
+  - name: API
+    url: https://api.acme.com/health
+    description: API and database
+    expect_body: '"status":"ok"'
+    degraded_ms: 1500
+
+  - name: Status page
+    url: https://status.acme.com/health
+    description: This page and its database
+    expect_body: '"status":"ok"'
+
+  - name: Nightly backup
+    type: heartbeat
+    id: nightly-backup
+    description: Database backup cron
+    period: 24h
+    grace: 2h
+    token: ${HEARTBEAT_TOKEN}

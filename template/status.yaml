@@ -3,7 +3,8 @@
 #   npm run lint     check it
 #   git push         publish it — Cloudflare deploys what is on main
 #
-# Every `${VAR}` below is read from a Worker secret:
+# Nothing here needs a secret, so the first deploy just works. When you turn
+# on alerts, a `${VAR}` is read from a Worker secret:
 #   npx wrangler secret put NTFY_URL
 # and from `.dev.vars` when you run locally.
 
@@ -36,13 +37,17 @@ defaults:
   expect_status: 2xx
   failures_before_alarm: 2
 
-# Where alerts go. Either key can be a bare URL or { url, headers }.
-notify:
-  ntfy: ${NTFY_URL}
-  # webhook:
-  #   url: ${WEBHOOK_URL}
-  #   headers:
-  #     x-signature: ${WEBHOOK_SECRET}
+# Where alerts go. Uncomment one, then set the secret it names. Each key can
+# be a bare URL or { url, headers }.
+# notify:
+# ntfy: ${NTFY_URL}
+# slack: ${SLACK_WEBHOOK_URL}
+# discord: ${DISCORD_WEBHOOK_URL}
+# webhook:
+#   url: ${WEBHOOK_URL}
+#   headers:
+#     authorization: Bearer ${WEBHOOK_TOKEN}
+#   secret: ${WEBHOOK_SECRET}   # signs each request: x-uptime-signature
 
 monitors:
   - name: Website
@@ -65,15 +70,15 @@ monitors:
     description: This page and its database
     expect_body: '"status":"ok"'
 
-  # A heartbeat monitor has no URL. The job calls
-  #   https://status.acme.com/ping/nightly-backup?token=...
-  # when it finishes, and goes into alarm when a ping does not arrive in time.
-  # Until the first ping arrives this monitor records nothing and never alerts,
-  # so it is safe to leave here while the cron is being wired up.
-  - name: Nightly backup
-    type: heartbeat
-    id: nightly-backup
-    description: Database backup cron
-    period: 24h
-    grace: 2h
-    token: ${HEARTBEAT_TOKEN}
+  # A heartbeat monitor has no URL. Your job calls this page when it finishes:
+  #   curl -fsS -H "Authorization: Bearer $HEARTBEAT_TOKEN" \
+  #     https://status.acme.com/ping/nightly-backup
+  # and it goes into alarm when a ping does not arrive in time. Until the first
+  # ping it records nothing and never alerts.
+  # - name: Nightly backup
+  #   type: heartbeat
+  #   id: nightly-backup
+  #   description: Database backup cron
+  #   period: 24h
+  #   grace: 2h
+  #   token: ${HEARTBEAT_TOKEN}

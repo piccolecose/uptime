@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CONFIG_VERSION, ConfigError, loadConfig, parseDuration, slug } from "../src/config.ts";
+import { CONFIG_VERSION, ConfigError, loadConfig, parseDuration, slug, warnings } from "../src/config.ts";
 
 const minimal = `
 monitors:
@@ -70,7 +70,6 @@ describe("loadConfig", () => {
   it("applies defaults", () => {
     const c = loadConfig(minimal);
     expect(c.title).toBe("Status");
-    expect(c.retainDays).toBe(7);
     const m = c.monitors[0]!;
     expect(m.id).toBe("my-site");
     expect(m.interval).toBe(60);
@@ -261,5 +260,76 @@ monitors:
     if (a!.type !== "http" || b!.type !== "http") throw new Error("unreachable");
     expect(a!.expectStatus).toEqual([200, 204]);
     expect(b!.expectStatus).toBe("3xx");
+  });
+});
+
+describe("security", () => {
+  it("only links the header to an http or https page", () => {
+    expect(problems(`link: javascript:alert(1)\n${minimal}`)).toEqual([expect.stringMatching(/^link:/)]);
+  });
+
+  it("warns about a heartbeat anyone can ping", () => {
+    const open = loadConfig("monitors:\n  - name: Job\n    type: heartbeat\n    period: 1h\n");
+    expect(warnings(open)).toEqual([expect.stringMatching(/job.*no token/)]);
+    const closed = loadConfig("monitors:\n  - name: Job\n    type: heartbeat\n    period: 1h\n    token: t\n");
+    expect(warnings(closed)).toEqual([]);
+  });
+
+  it("takes a signing secret on the webhook", () => {
+    const c = loadConfig(`notify:\n  webhook:\n    url: https://hooks.test/in\n    secret: s3cret\n${minimal}`);
+    expect(c.monitors[0]!.notify.webhook).toEqual({ url: "https://hooks.test/in", secret: "s3cret" });
+  });
+});
+
+describe("page options", () => {
+  it("defaults to the shipped look", () => {
+    const c = loadConfig(minimal);
+    expect(c.theme).toEqual({ mode: "auto" });
+    expect(c.showPoweredBy).toBe(true);
+    expect(c.timeZone).toBe("UTC");
+    expect(c.notices).toEqual([]);
+  });
+
+  it("reads theme, branding, time zone, groups and notices", () => {
+    const c = loadConfig(`
+theme:
+  accent: "#0055ff"
+  logo: https://acme.test/logo.svg
+  favicon: https://acme.test/favicon.ico
+  mode: dark
+  css: ".card { border-radius: 0 }"
+show_powered_by: false
+timezone: Europe/London
+notices:
+  - title: Database maintenance
+    body: Writes pause for ten minutes.
+    from: 2027-01-05T02:00:00Z
+    until: 2027-01-05T03:00:00Z
+monitors:
+  - name: Site
+    url: https://example.com
+    group: Public
+`);
+    expect(c.theme).toEqual({
+      accent: "#0055ff",
+      logo: "https://acme.test/logo.svg",
+      favicon: "https://acme.test/favicon.ico",
+      mode: "dark",
+      css: ".card { border-radius: 0 }",
+    });
+    expect(c.showPoweredBy).toBe(false);
+    expect(c.timeZone).toBe("Europe/London");
+    expect(c.notices).toEqual([
+      { title: "Database maintenance", body: "Writes pause for ten minutes.", from: 1799114400, until: 1799118000 },
+    ]);
+    expect(c.monitors[0]!.group).toBe("Public");
+  });
+
+  it("rejects a colour, time zone or notice time it cannot use", () => {
+    expect(problems(`theme:\n  accent: orange\n${minimal}`)).toEqual([expect.stringMatching(/^theme\.accent:/)]);
+    expect(problems(`timezone: Mars/Olympus\n${minimal}`)).toEqual([expect.stringMatching(/^timezone:/)]);
+    expect(problems(`notices:\n  - title: x\n    from: soon\n${minimal}`)).toEqual([
+      expect.stringMatching(/^notices\.0\.from:/),
+    ]);
   });
 });

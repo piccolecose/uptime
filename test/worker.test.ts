@@ -4,10 +4,8 @@ import { loadConfig } from "../src/config.ts";
 import { createWorker } from "../src/index.ts";
 import { REPO } from "../src/page.ts";
 import { LATEST_MIGRATION, VERSION } from "../src/version.ts";
-import source from "../template/status.yaml";
+import source from "./status.yaml";
 
-// Asserted against your own status.yaml, so editing it cannot silently break
-// the page without a test noticing — on a fork as much as here.
 const worker = createWorker(source);
 const config = loadConfig(source, env as unknown as Record<string, unknown>);
 const heartbeat = config.monitors.find((m) => m.type === "heartbeat");
@@ -16,7 +14,7 @@ if (!heartbeat || heartbeat.type !== "heartbeat") throw new Error("status.yaml n
 
 const get = async (path: string, init?: RequestInit) => {
   const ctx = createExecutionContext();
-  const res = await worker.fetch(new Request(`https://status.test${path}`, init), env, ctx);
+  const res = await worker.fetch(new Request(`https://${crypto.randomUUID()}.status.test${path}`, init), env, ctx);
   await waitOnExecutionContext(ctx);
   return res;
 };
@@ -42,9 +40,9 @@ describe("GET /", () => {
     expect(html).toContain("Waiting for the first check");
   });
 
-  it("points at the source repo so a visitor can run their own", async () => {
+  it("credits the source repo in the footer", async () => {
     const html = await get("/").then((r) => r.text());
-    expect(html).toContain("Run your own");
+    expect(html).toContain("Powered by");
     expect(html).toContain(REPO);
   });
 
@@ -71,6 +69,23 @@ describe("GET /", () => {
     const html = await get("/").then((r) => r.text());
     expect(html).not.toContain("<script>alert(1)</script>");
     expect(html).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
+  });
+});
+
+describe("caching", () => {
+  it("serves a repeat request from the cache instead of the database", async () => {
+    const url = `https://${crypto.randomUUID()}.status.test/api/status`;
+    const fetchOnce = async () => {
+      const ctx = createExecutionContext();
+      const res = await worker.fetch(new Request(url), env, ctx);
+      await waitOnExecutionContext(ctx);
+      return res.json<{ incidents: unknown[] }>();
+    };
+    expect((await fetchOnce()).incidents).toHaveLength(0);
+    await env.DB.prepare("INSERT INTO incidents (monitor, started_at, reason) VALUES (?, ?, 'x')")
+      .bind(http.id, 1)
+      .run();
+    expect((await fetchOnce()).incidents).toHaveLength(0);
   });
 });
 
@@ -277,7 +292,7 @@ describe("scheduled", () => {
 describe("failures", () => {
   const request = async (w: ReturnType<typeof createWorker>, path: string, e: Env) => {
     const ctx = createExecutionContext();
-    const res = await w.fetch(new Request(`https://status.test${path}`), e, ctx);
+    const res = await w.fetch(new Request(`https://${crypto.randomUUID()}.status.test${path}`), e, ctx);
     await waitOnExecutionContext(ctx);
     return res;
   };
@@ -383,5 +398,41 @@ describe("GET /health", () => {
     const res = await get("/health");
     expect(res.status).toBe(503);
     expect(await res.json()).toMatchObject({ status: "degraded", migrationsApplied: false });
+  });
+});
+
+describe("badges", () => {
+  it("draws the overall state as an SVG", async () => {
+    const res = await get("/badge.svg");
+    expect(res.headers.get("content-type")).toBe("image/svg+xml");
+    expect(await res.text()).toContain("no data");
+  });
+
+  it("draws one monitor's state", async () => {
+    await env.DB.prepare("INSERT INTO incidents (monitor, started_at, reason) VALUES (?, ?, 'x')")
+      .bind(http.id, 1)
+      .run();
+    expect(await get(`/badge/${http.id}.svg`).then((r) => r.text())).toContain("down");
+  });
+
+  it("404s for an unknown monitor", async () => {
+    expect((await get("/badge/nope.svg")).status).toBe(404);
+  });
+});
+
+describe("GET /feed.xml", () => {
+  it("lists incidents as an Atom feed", async () => {
+    await env.DB.prepare("INSERT INTO incidents (monitor, started_at, reason) VALUES (?, ?, ?)")
+      .bind(http.id, Math.floor(Date.now() / 1000) - 60, "unexpected status 503")
+      .run();
+    const res = await get("/feed.xml");
+    expect(res.headers.get("content-type")).toMatch(/application\/atom\+xml/);
+    const xml = await res.text();
+    expect(xml).toContain(`<title>Down: ${http.name}</title>`);
+    expect(xml).toContain("unexpected status 503");
+  });
+
+  it("is linked from the page", async () => {
+    expect(await get("/").then((r) => r.text())).toContain('type="application/atom+xml" href="/feed.xml"');
   });
 });

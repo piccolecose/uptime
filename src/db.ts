@@ -15,10 +15,7 @@ export type MonitorState = RecentSample & { error: string | null; recent: Recent
 
 export type Result = { monitor: string; ts: number; sample: Sample; recent: RecentSample[] };
 
-/**
- * Stores every monitor's latest result and its daily rollup in one batch: one
- * subrequest and two rows written per check, however many monitors ran.
- */
+/** One batch, two rows written per check. */
 export async function recordResults(db: D1Database, results: Result[]) {
   if (results.length === 0) return;
   const state = db.prepare(
@@ -46,7 +43,7 @@ export async function recordResults(db: D1Database, results: Result[]) {
   );
 }
 
-/** Every monitor's latest result and recent window, in one read of a table with a row per monitor. */
+/** One row per monitor, so this read never grows with time. */
 export async function monitorStates(db: D1Database): Promise<Map<string, MonitorState>> {
   const { results } = await db
     .prepare(`SELECT monitor, ts, ok, degraded, error, recent FROM monitor_state`)
@@ -82,15 +79,20 @@ export async function openIncidents(db: D1Database): Promise<Map<string, Inciden
   return new Map(results.map((i) => [i.monitor, i]));
 }
 
-export async function recentIncidents(db: D1Database, since: number, limit = 20): Promise<Incident[]> {
+export async function recentIncidents(db: D1Database, since: number, perMonitor: number): Promise<Incident[]> {
   const { results } = await db
-    .prepare(`SELECT * FROM incidents WHERE started_at >= ? ORDER BY started_at DESC LIMIT ?`)
-    .bind(since, limit)
+    .prepare(
+      `SELECT id, monitor, started_at, resolved_at, reason FROM (
+         SELECT *, ROW_NUMBER() OVER (PARTITION BY monitor ORDER BY started_at DESC) AS n
+         FROM incidents WHERE started_at >= ?
+       ) WHERE n <= ? ORDER BY started_at DESC`,
+    )
+    .bind(since, perMonitor)
     .all<Incident>();
   return results;
 }
 
-/** No-op when an incident is already open — the partial unique index guards it. */
+/** A no-op while one is open: the partial unique index allows one per monitor. */
 export function openIncident(db: D1Database, monitor: string, at: number, reason: string) {
   return db
     .prepare(
@@ -106,14 +108,6 @@ export function resolveIncident(db: D1Database, monitor: string, at: number) {
     .prepare(`UPDATE incidents SET resolved_at = ? WHERE monitor = ? AND resolved_at IS NULL`)
     .bind(at, monitor)
     .run();
-}
-
-export async function getHeartbeat(db: D1Database, monitor: string): Promise<number | null> {
-  const row = await db
-    .prepare(`SELECT last_ping FROM heartbeats WHERE monitor = ?`)
-    .bind(monitor)
-    .first<{ last_ping: number }>();
-  return row?.last_ping ?? null;
 }
 
 export async function getHeartbeats(db: D1Database): Promise<Map<string, number>> {
@@ -133,14 +127,7 @@ export function recordPing(db: D1Database, monitor: string, at: number) {
     .run();
 }
 
-/**
- * Whether wrangler's migration ledger contains `name`.
- *
- * Any failure answers false: the table does not exist until the first
- * `migrations apply`, and a database we cannot query is not one whose schema we
- * can vouch for. Both are states `/health` should report rather than claim to
- * be fine, so the error is logged and folded into the same answer.
- */
+/** False when the ledger is missing or unreadable, so /health reports it. */
 export async function migrationApplied(db: D1Database, name: string): Promise<boolean> {
   try {
     const row = await db.prepare(`SELECT 1 FROM d1_migrations WHERE name = ?`).bind(name).first();
@@ -151,7 +138,6 @@ export async function migrationApplied(db: D1Database, name: string): Promise<bo
   }
 }
 
-/** The page only reads 90 days; a year of rollups is plenty of headroom. */
 export function pruneDaily(db: D1Database, beforeDay: string) {
   return db.prepare(`DELETE FROM daily WHERE day < ?`).bind(beforeDay).run();
 }

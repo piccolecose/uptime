@@ -4,7 +4,7 @@ import { migrationApplied } from "../src/db.ts";
 import { createWorker } from "../src/index.ts";
 import { MIGRATIONS, migrate, statements } from "../src/migrate.ts";
 import { LATEST_MIGRATION } from "../src/version.ts";
-import source from "../template/status.yaml";
+import source from "./status.yaml";
 
 // The Worker cannot list `migrations/` at runtime — the directory is not
 // bundled — so MIGRATIONS is written down by hand. This is what stops it from
@@ -121,7 +121,7 @@ describe("a new deployment", () => {
     const worker = createWorker(source);
     const get = async (path: string) => {
       const ctx = createExecutionContext();
-      const res = await worker.fetch(new Request(`https://status.test${path}`), env, ctx);
+      const res = await worker.fetch(new Request(`https://${crypto.randomUUID()}.status.test${path}`), env, ctx);
       await waitOnExecutionContext(ctx);
       return res;
     };

@@ -5,7 +5,7 @@ import * as db from "../src/db.ts";
 import { dayKey } from "../src/check.ts";
 import { notify } from "../src/notify.ts";
 import { runChecks } from "../src/run.ts";
-import { buildStatus, dayStart, EVENT_LIMIT } from "../src/status.ts";
+import { buildStatus, dayStart, EVENT_LIMIT, WINDOW_DAYS } from "../src/status.ts";
 
 const NOW = 1_800_000_000;
 
@@ -107,6 +107,38 @@ describe("free plan budget", () => {
     // 40 fetches plus these must stay under the 50-subrequest cap.
     expect(m.calls).toBeLessThanOrEqual(5);
     expect(m.written).toBeLessThanOrEqual(2 * 40);
+  });
+});
+
+describe("wide outage", () => {
+  it("alerts a chat target once, however many monitors go down together", async () => {
+    const monitors = Array.from({ length: 40 }, (_, i) => `  - name: M${i}\n    url: https://site.test/${i}`).join(
+      "\n",
+    );
+    const c = loadConfig(`notify:\n  ntfy: https://ntfy.test/topic\nmonitors:\n${monitors}`);
+    const down = () => fakeFetch(Array.from({ length: 40 }, () => new Response(null, { status: 503 })));
+    await runChecks(env.DB, c, NOW, down().impl);
+
+    const second = down();
+    await runChecks(env.DB, c, NOW + 60, second.impl);
+    expect(second.calls.length).toBeLessThanOrEqual(50);
+    expect(notifications(second.calls)).toHaveLength(1);
+  });
+});
+
+describe("retention", () => {
+  it("keeps only the rollups the page can show", async () => {
+    for (const ago of [WINDOW_DAYS + 1, WINDOW_DAYS - 1]) {
+      await env.DB.prepare("INSERT INTO daily (monitor, day, ok, fail) VALUES ('site', ?, 100, 0)")
+        .bind(dayKey(NOW - ago * 86400))
+        .run();
+    }
+    await runChecks(env.DB, site(), NOW, fakeFetch([]).impl);
+
+    const { results } = await env.DB.prepare("SELECT day FROM daily WHERE monitor = 'site' ORDER BY day").all<{
+      day: string;
+    }>();
+    expect(results.map((r) => r.day)).toEqual([dayKey(NOW - (WINDOW_DAYS - 1) * 86400), dayKey(NOW)]);
   });
 });
 
@@ -321,6 +353,23 @@ describe("buildStatus", () => {
  * check colours it amber and never alarms at all. The history is built from the
  * same rollups the bars are, so every colour on the page has a row explaining it.
  */
+describe("notices", () => {
+  it("lists only the notices in effect now", async () => {
+    const c = loadConfig(`
+notices:
+  - title: Past
+    until: 2020-01-01T00:00:00Z
+  - title: Now
+  - title: Later
+    from: 2099-01-01T00:00:00Z
+monitors:
+  - name: Site
+    url: https://site.test
+`);
+    expect((await buildStatus(env.DB, c, NOW)).notices.map((n) => n.title)).toEqual(["Now"]);
+  });
+});
+
 describe("event history", () => {
   const events = async (c: Config, now = NOW) => (await buildStatus(env.DB, c, now)).events;
 
@@ -460,6 +509,30 @@ monitors:
     expect(list.filter((e) => e.monitor === "quiet")).toHaveLength(1);
   });
 
+  it("keeps a quiet monitor's incident when a noisy one has many", async () => {
+    const c = config(`
+  - name: Noisy
+    url: https://site.test/noisy
+  - name: Quiet
+    url: https://site.test/quiet
+`);
+    await env.DB.prepare(
+      "INSERT INTO incidents (monitor, started_at, resolved_at, reason) VALUES ('quiet', ?, ?, 'old')",
+    )
+      .bind(NOW - 80 * 86400, NOW - 80 * 86400 + 600)
+      .run();
+    for (let i = 0; i < EVENT_LIMIT + 10; i++) {
+      await env.DB.prepare(
+        "INSERT INTO incidents (monitor, started_at, resolved_at, reason) VALUES ('noisy', ?, ?, 'x')",
+      )
+        .bind(NOW - i * 3600, NOW - i * 3600 + 60)
+        .run();
+    }
+
+    const list = await events(c);
+    expect(list.filter((e) => e.monitor === "quiet" && e.kind === "incident")).toHaveLength(1);
+  });
+
   it("ignores days that fell out of the 90-day window", async () => {
     await day("site", dayKey(NOW - 120 * 86400), 100, 5);
     expect(await events(site())).toEqual([]);
@@ -475,10 +548,40 @@ describe("notify", () => {
     at: NOW,
   });
 
+  it("sends one chat message per target for every monitor that changed in a run", async () => {
+    const c = config(`  - name: Site\n    url: https://site.test/a\n  - name: API\n    url: https://site.test/b`);
+    const [a, b] = c.monitors;
+    const { impl, calls } = fakeFetch([]);
+    await notify([event(a!, "down"), event(b!, "down")], impl);
+
+    const ntfy = calls.filter((x) => x.url === "https://ntfy.test/topic");
+    expect(ntfy).toHaveLength(1);
+    expect(ntfy[0]!.headers.Title).toBe("DOWN: Site, API");
+    expect(ntfy[0]!.body).toBe("Site: unexpected status 503\nAPI: unexpected status 503");
+    expect(calls.filter((x) => x.url === "https://hooks.test/incoming")).toHaveLength(2);
+  });
+
+  it("posts Slack and Discord the message in the shape each expects", async () => {
+    const m = loadConfig(`
+notify:
+  slack: https://hooks.slack.test/T0/B0/x
+  discord: https://discord.test/api/webhooks/1/x
+monitors:
+  - name: Site
+    url: https://site.test/health
+`).monitors[0]!;
+    const { impl, calls } = fakeFetch([]);
+    await notify([event(m, "down")], impl);
+
+    const text = "DOWN Site: unexpected status 503";
+    expect(JSON.parse(calls.find((x) => x.url.includes("slack"))!.body)).toEqual({ text });
+    expect(JSON.parse(calls.find((x) => x.url.includes("discord"))!.body)).toEqual({ content: text });
+  });
+
   it("sends ntfy a loud urgent message when a monitor goes down", async () => {
     const { impl, calls } = fakeFetch([]);
     const m = monitor("");
-    await notify(event(m, "down"), impl);
+    await notify([event(m, "down")], impl);
 
     const ntfy = calls.find((c) => c.url === "https://ntfy.test/topic")!;
     expect(ntfy.headers).toMatchObject({ Title: "DOWN: Site", Priority: "urgent", Tags: "rotating_light" });
@@ -487,7 +590,7 @@ describe("notify", () => {
 
   it("sends ntfy a default priority message on recovery", async () => {
     const { impl, calls } = fakeFetch([]);
-    await notify(event(monitor(""), "up"), impl);
+    await notify([event(monitor(""), "up")], impl);
 
     const ntfy = calls.find((c) => c.url === "https://ntfy.test/topic")!;
     expect(ntfy.headers).toMatchObject({ Title: "RECOVERED: Site", Priority: "default", Tags: "white_check_mark" });
@@ -495,7 +598,7 @@ describe("notify", () => {
 
   it("posts the webhook a JSON body with an ISO timestamp", async () => {
     const { impl, calls } = fakeFetch([]);
-    await notify(event(monitor(""), "down"), impl);
+    await notify([event(monitor(""), "down")], impl);
 
     const hook = calls.find((c) => c.url === "https://hooks.test/incoming")!;
     expect(hook.headers["content-type"]).toBe("application/json");
@@ -524,21 +627,47 @@ monitors:
     url: https://site.test/health
 `).monitors[0]!;
     const { impl, calls } = fakeFetch([]);
-    await notify(event(m, "down"), impl);
+    await notify([event(m, "down")], impl);
 
     expect(calls.find((c) => c.url.startsWith("https://ntfy"))!.headers.Authorization).toBe("Bearer ntfy-secret");
     expect(calls.find((c) => c.url.startsWith("https://hooks"))!.headers["x-key"]).toBe("abc");
   });
 
+  it("signs the webhook body when a secret is set", async () => {
+    const m = loadConfig(`
+notify:
+  webhook:
+    url: https://hooks.test/incoming
+    secret: s3cret
+monitors:
+  - name: Site
+    url: https://site.test/health
+`).monitors[0]!;
+    const { impl, calls } = fakeFetch([]);
+    await notify([event(m, "down")], impl);
+
+    const hook = calls[0]!;
+    const key = await crypto.subtle.importKey(
+      "raw",
+      new TextEncoder().encode("s3cret"),
+      { name: "HMAC", hash: "SHA-256" },
+      false,
+      ["sign"],
+    );
+    const mac = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(hook.body)));
+    const hex = [...mac].map((b) => b.toString(16).padStart(2, "0")).join("");
+    expect(hook.headers["x-uptime-signature"]).toBe(`sha256=${hex}`);
+  });
+
   it("fires both targets and reports no errors when both succeed", async () => {
     const { impl, calls } = fakeFetch([]);
-    expect(await notify(event(monitor(""), "down"), impl)).toEqual([]);
+    expect(await notify([event(monitor(""), "down")], impl)).toEqual([]);
     expect(calls.map((c) => c.url).sort()).toEqual(["https://hooks.test/incoming", "https://ntfy.test/topic"]);
   });
 
   it("returns a rejected fetch as an error and still reaches the other target", async () => {
     const { impl, calls } = fakeFetch([new Error("ntfy unreachable")]);
-    const errors = await notify(event(monitor(""), "down"), impl);
+    const errors = await notify([event(monitor(""), "down")], impl);
 
     expect(errors.map((e) => e.message)).toEqual(["ntfy unreachable"]);
     expect(calls).toHaveLength(2);
@@ -546,7 +675,7 @@ monitors:
 
   it("returns a non-2xx response as an error naming the status", async () => {
     const { impl } = fakeFetch([new Response(null, { status: 200 }), new Response(null, { status: 502 })]);
-    const errors = await notify(event(monitor(""), "down"), impl);
+    const errors = await notify([event(monitor(""), "down")], impl);
 
     expect(errors.map((e) => e.message)).toEqual(["notify target returned 502"]);
   });
@@ -554,7 +683,7 @@ monitors:
   it("does nothing for a monitor with no targets", async () => {
     const m = loadConfig("monitors:\n  - name: Site\n    url: https://site.test/health\n").monitors[0]!;
     const { impl, calls } = fakeFetch([]);
-    expect(await notify(event(m, "down"), impl)).toEqual([]);
+    expect(await notify([event(m, "down")], impl)).toEqual([]);
     expect(calls).toHaveLength(0);
   });
 });

@@ -82,6 +82,11 @@ h3 {
 .tt-mark:hover {
   color: var(--tt-color-text-primary);
 }
+.tt-mark__logo {
+  height: 24px;
+  width: auto;
+  align-self: center;
+}
 .tt-mark__glyph {
   font-family: "Public Sans", "Segoe UI Symbol", "Noto Sans Symbols 2", sans-serif;
   font-size: var(--tt-text-21);
@@ -184,6 +189,26 @@ main {
 
 /* 90 bars need room. Below ~420px of card width they stop being readable, so
    the tiles go two-up rather than three-up on a normal laptop. */
+.group {
+  font-size: var(--tt-text-16);
+  margin-block: var(--tt-space-8) var(--tt-space-3);
+}
+.monitors + .group {
+  margin-block-start: var(--tt-space-10);
+}
+
+.notice {
+  padding: var(--tt-space-4) var(--tt-space-6);
+  border: 1px solid var(--tt-color-accent-border);
+  border-inline-start: 3px solid var(--tt-color-accent);
+  border-radius: var(--tt-radius-lg);
+  background: var(--tt-color-accent-bg);
+  margin-block-end: var(--tt-space-4);
+}
+.notice__title {
+  font-weight: var(--tt-weight-semibold);
+}
+
 .monitors {
   display: grid;
   gap: var(--tt-space-4);
@@ -452,14 +477,6 @@ main {
 .more .events {
   border-block-start: none;
   margin-block-start: var(--tt-space-2);
-}
-
-.cta {
-  gap: var(--tt-space-3);
-  max-width: 60ch;
-}
-.cta p {
-  color: var(--tt-color-text-secondary);
 }
 
 .key {

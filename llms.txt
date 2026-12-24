@@ -2,7 +2,7 @@
 
 > An open-source status page that runs on Cloudflare Workers and D1. Monitors
 > are declared in one YAML file, checked by a cron, rendered server-side.
-> Source: https://github.com/joshghent/uptime (MIT)
+> Source: https://github.com/piccolecose/uptime (MIT)
 
 This file is served by every deployment at `/llms.txt`. It is the whole
 reference: endpoints, JSON shape, and every configuration key.
@@ -11,16 +11,20 @@ reference: endpoints, JSON shape, and every configuration key.
 
 GET  /            The status page, HTML. Cached 30s. `?monitor=<id>` filters the
                   event history to one service; an unknown id is ignored.
+                  The cache only applies on a custom domain, not workers.dev.
 GET  /api/status  The same data as JSON. Cached 30s. `access-control-allow-origin: *`.
 GET  /ping/:id    Heartbeat receiver. POST works too. Returns 200 `ok`, 401 on a
                   bad token, 404 on an unknown or non-heartbeat id.
 GET  /health      Liveness for the status page itself, plus the version it runs.
-                  200 `{"status":"ok","version":"2.0.0",
+                  200 `{"status":"ok","version":"2.2.0",
                   "latestMigration":"0003_monitor_state.sql","migrationsApplied":true}`.
                   503 with `"status":"degraded"` when the database could not be
                   brought up to date. The Worker applies its own migrations on
                   first use, so this means one failed rather than was skipped.
 GET  /llms.txt    This file.
+GET  /badge.svg   An SVG badge of the overall state. Cached 30s.
+GET  /badge/:id.svg  The same for one monitor; 404 on an unknown id.
+GET  /feed.xml    Incidents in the window as an Atom feed. Cached 30s.
 
 Read `/api/status` rather than scraping the HTML. It is the same data the page
 renders, from the same query.
@@ -32,7 +36,7 @@ renders, from the same query.
   "title": "Acme Status",
   "description": "Live availability for everything we run.",
   "link": "https://acme.com",
-  "version": "2.0.0",
+  "version": "2.2.0",
   "generatedAt": 1786172940,
   "windowDays": 90,
   "overall": "up",
@@ -41,6 +45,7 @@ renders, from the same query.
       "id": "api",
       "name": "API",
       "description": "API and database",
+      "group": "Public",
       "type": "http",
       "state": "up",
       "uptime": 0.9998,
@@ -51,6 +56,7 @@ renders, from the same query.
       "incident": null
     }
   ],
+  "notices": [{ "title": "Database maintenance", "body": "Writes pause for ten minutes.", "until": 1786176000 }],
   "incidents": [
     {
       "id": 1,
@@ -120,10 +126,10 @@ For jobs with nothing to poll — crons, backups, queue workers. The job calls t
 status page when it finishes:
 
 ```sh
-curl -fsS "https://status.example.com/ping/nightly-backup?token=$HEARTBEAT_TOKEN"
+curl -fsS -H "Authorization: Bearer $HEARTBEAT_TOKEN" https://status.example.com/ping/nightly-backup
 ```
 
-The token may instead go in an `Authorization: Bearer <token>` header. If no
+The token may instead go in `?token=`, though a query string ends up in logs. If no
 ping arrives within `period + grace`, an incident opens like any other failure.
 
 A heartbeat that has never been pinged records nothing and never alerts, so it
@@ -151,9 +157,12 @@ fails the lint and the page, naming the variable. Set them with
 | `title` | string | `Status` | Page title and header |
 | `description` | string | — | Sub-line under the header and the meta description |
 | `link` | URL | — | Where the header logo links; usually your product |
-| `retain_days` | int > 0 | `7` | Ignored. Raw check results are no longer stored; the field is still accepted so existing files keep working |
 | `day_down_below` | 0–100 | `100` | A day's bar goes red only when its pass rate is below this percentage; failures above it colour the day amber. `100` makes any failed check a red day |
 | `day_degraded_below` | 0–100 | `100` | A day's bar goes amber only when the share of its checks that passed in time — not failed, not slower than `degraded_ms` — is below this percentage. `100` makes any single slow or failed check an amber day |
+| `theme` | map | — | `accent` (hex colour), `logo` and `favicon` (URLs), `mode` (`auto` \| `light` \| `dark`), `css` (inlined after the built-in styles) |
+| `show_powered_by` | bool | `true` | Credit this project in the footer |
+| `timezone` | string | `UTC` | IANA zone for times on the page. Day bars stay UTC days |
+| `notices` | list | `[]` | `{ title, body?, from?, until? }`, shown above the status while in effect. `from` and `until` are ISO 8601 times |
 | `defaults` | map | `{}` | Inherited by every monitor; see below |
 | `notify` | map | — | Where alerts go; see below |
 | `monitors` | list | — | At least one required |
@@ -174,12 +183,17 @@ Valid at the top level and on any monitor. A monitor's `notify` replaces the
 global one per target, so a monitor can override `ntfy` and still inherit
 `webhook`.
 
+ntfy, Slack and Discord get one message per cron run listing every monitor
+that changed in it. The webhook gets one request per monitor.
+
 | Key | Type | Meaning |
 |---|---|---|
 | `ntfy` | URL or `{ url, headers }` | An [ntfy](https://ntfy.sh) topic URL |
-| `webhook` | URL or `{ url, headers }` | Any endpoint that accepts a JSON POST |
+| `slack` | URL or `{ url, headers }` | A Slack incoming-webhook URL |
+| `discord` | URL or `{ url, headers }` | A Discord channel webhook URL |
+| `webhook` | URL or `{ url, headers, secret }` | Any endpoint that accepts a JSON POST. With `secret`, each request carries `x-uptime-signature: sha256=<hex>`, an HMAC-SHA256 of the body |
 
-Both fire when an incident opens and again when it resolves. The webhook body:
+Every target fires when an incident opens and again when it resolves. The webhook body:
 
 ```json
 {
@@ -205,6 +219,7 @@ Shared by both types:
 | `name` | string | — | Required. Shown on the card |
 | `id` | `[a-z0-9-]+` | slug of `name` | Stable key used in the database, the JSON and `/ping/:id`. Must be unique. Change it and the monitor's history starts over |
 | `description` | string | — | Sub-line on the card |
+| `group` | string | — | Cards with the same group render together under its name |
 | `type` | `http` \| `heartbeat` | `http` | |
 | `interval` | duration | `60s` | How often to check. For a heartbeat this is how often its freshness is re-evaluated, not how often you must ping — that is `period` |
 | `timeout` | duration | `10s` | Request timeout. HTTP only in effect |
@@ -272,7 +287,8 @@ notify:
   webhook:
     url: ${WEBHOOK_URL}
     headers:
-      x-signature: ${WEBHOOK_SECRET}
+      authorization: Bearer ${WEBHOOK_TOKEN}
+    secret: ${WEBHOOK_SECRET}
 
 monitors:
   - name: Website
@@ -296,13 +312,17 @@ monitors:
 
 ## Running your own
 
+One click: https://deploy.workers.cloudflare.com/?url=https://github.com/piccolecose/uptime/tree/main/template
+
+Or from a terminal:
+
 ```sh
 npm create uptime my-status && cd my-status
 npm install
-npx wrangler d1 create uptime      # copy database_id into wrangler.jsonc
 # edit status.yaml, then
 npm run lint
-# push to GitHub, then import the repository in Cloudflare Workers Builds
+# push to GitHub, then import the repository in Cloudflare Workers Builds.
+# The first deploy creates the D1 database.
 ```
 
 The result is a repository of four files around the `@piccolecose/uptime` npm
@@ -314,4 +334,4 @@ releases; majors wait for a human and their release notes say what to do.
 
 Cloudflare's free tier covers a handful of monitors. Full setup, custom domains,
 cost notes and development instructions are in the README:
-https://github.com/joshghent/uptime#readme
+https://github.com/piccolecose/uptime#readme

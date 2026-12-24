@@ -1,7 +1,7 @@
 # uptime
 
-[![CI](https://github.com/joshghent/uptime/actions/workflows/ci.yml/badge.svg)](https://github.com/joshghent/uptime/actions/workflows/ci.yml)
-[![Latest release](https://img.shields.io/github/v/release/joshghent/uptime?sort=semver)](https://github.com/joshghent/uptime/releases)
+[![CI](https://github.com/piccolecose/uptime/actions/workflows/ci.yml/badge.svg)](https://github.com/piccolecose/uptime/actions/workflows/ci.yml)
+[![Latest release](https://img.shields.io/github/v/release/piccolecose/uptime?sort=semver)](https://github.com/piccolecose/uptime/releases)
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
 
 A status page that runs on Cloudflare Workers and D1. Your monitors live in one
@@ -17,34 +17,54 @@ through, no per-monitor pricing, no vendor holding your incident history.
 
 - HTTP/HTTPS checks with status, body and latency assertions
 - Heartbeat monitors: your cron pings _us_, and a missed ping is an incident
-- Alerts to [ntfy](https://ntfy.sh) and any webhook, globally or per monitor
+- Alerts to [ntfy](https://ntfy.sh), Slack, Discord and any webhook, globally or per monitor
 - 90 days of uptime bars, a filterable event history, and a JSON API
 - `/llms.txt` and a CORS-open JSON API, so an agent reads it in one fetch
 - One config file, linted before you deploy
 - Updates arrive by themselves: a release opens a Dependabot pull request,
   your CI proves it against your config and merges it, and Cloudflare deploys
 
+## How it compares
+
+|                      | uptime                     | [Upptime](https://upptime.js.org) | [Gatus](https://gatus.io) | [Uptime Kuma](https://github.com/louislam/uptime-kuma) | Hosted (Statuspage, Instatus, Better Stack) |
+| -------------------- | -------------------------- | --------------------------------- | ------------------------- | ------------------------------------------------------ | ------------------------------------------- |
+| Runs on              | Cloudflare Workers + D1    | GitHub Actions + Pages            | Your server               | Your server                                            | Their servers                               |
+| Server to look after | None                       | None                              | Yes                       | Yes                                                    | None                                        |
+| Cost                 | Free tier                  | Free on a public repo             | Your server               | Your server                                            | Monthly fee past a free tier                |
+| Fastest check        | 1 minute                   | 5 minutes                         | Seconds                   | 20 seconds                                             | Varies by plan                              |
+| Configured in        | One YAML file in git       | YAML in git                       | YAML                      | Web UI                                                 | Dashboard                                   |
+| Updates              | Dependabot PR, auto-merged | Template updates                  | New image                 | New image                                              | Automatic                                   |
+
+Pick uptime when you want a page that costs nothing, has no server, checks every
+minute and lives in git. Pick something else when you need checks more often
+than once a minute, TCP, DNS or ping checks, checks from several regions, or a
+UI for people who will not edit YAML.
+
 ## Quick start
 
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/piccolecose/uptime/tree/main/template)
+
+The button copies the template into a new GitHub repository, creates the
+database and deploys it. Edit `status.yaml` in that repository and every push
+deploys again. It takes about five minutes and runs on Cloudflare's free plan.
+
+Or from a terminal:
+
 ```sh
-npm create uptime my-status && cd my-status
-npm install
-npx wrangler d1 create uptime     # copy the database_id into wrangler.jsonc
-# edit status.yaml, then
-npm run lint
+npm create uptime my-status   # asks for a title and a URL to watch
+cd my-status && npm install
+npm run dev                   # http://localhost:8787
 ```
+
+Push that directory to GitHub, then import the repository in the Cloudflare
+dashboard under **Workers & Pages → Create → Import a repository** with the
+default build settings. The first deploy creates the D1 database and the Worker
+creates its own tables, so there is nothing to set up by hand.
 
 That directory is your whole status page: `status.yaml`, a three-line
 `worker.js`, `wrangler.jsonc`, and a workflow that keeps it up to date.
 Everything else comes from the [`@piccolecose/uptime`](https://www.npmjs.com/package/@piccolecose/uptime)
-package.
-
-Push it to a GitHub repository, then connect that repository in the Cloudflare
-dashboard under **Workers & Pages → Create → Import a repository**. Leave the
-build settings at their defaults. Every push to `main` deploys, and the Worker
-creates its own tables on the first request — there is no migration step.
-
-Your page is live at `https://uptime.<your-subdomain>.workers.dev`.
+package. Your page is live at `https://uptime.<your-subdomain>.workers.dev`.
 
 To put it on your own domain, add a route to `wrangler.jsonc` and push —
 wrangler creates the DNS record for you, as long as the zone is already in the
@@ -98,18 +118,21 @@ monitors:
 
 ### Top-level keys
 
-| Key                  | Type    | Default  | Meaning                                                                                                                                                                                                       |
-| -------------------- | ------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `version`            | int     | `1`      | Which shape of this file it is. A release that changes the shape upgrades older files in memory, so an update never needs you to edit it                                                                      |
-| `title`              | string  | `Status` | Page title and header                                                                                                                                                                                         |
-| `description`        | string  | —        | Sub-line under the header, and the meta description                                                                                                                                                           |
-| `link`               | URL     | —        | Where the header logo links; usually your product                                                                                                                                                             |
-| `retain_days`        | int > 0 | `7`      | Ignored. Raw check results are no longer stored; the field is still accepted so existing files keep working                                                                                                   |
-| `day_down_below`     | 0–100   | `100`    | A day's bar goes red only when its pass rate is below this percentage; failures above it colour the day amber. `100` makes any failed check a red day                                                         |
-| `day_degraded_below` | 0–100   | `100`    | A day's bar goes amber only when the share of its checks that passed in time — not failed, not slower than `degraded_ms` — is below this percentage. `100` makes any single slow or failed check an amber day |
-| `defaults`           | map     | `{}`     | Inherited by every monitor                                                                                                                                                                                    |
-| `notify`             | map     | —        | Where alerts go                                                                                                                                                                                               |
-| `monitors`           | list    | —        | At least one required                                                                                                                                                                                         |
+| Key                  | Type   | Default  | Meaning                                                                                                                                                                                                       |
+| -------------------- | ------ | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `version`            | int    | `1`      | Which shape of this file it is. A release that changes the shape upgrades older files in memory, so an update never needs you to edit it                                                                      |
+| `title`              | string | `Status` | Page title and header                                                                                                                                                                                         |
+| `description`        | string | —        | Sub-line under the header, and the meta description                                                                                                                                                           |
+| `link`               | URL    | —        | Where the header logo links; usually your product                                                                                                                                                             |
+| `day_down_below`     | 0–100  | `100`    | A day's bar goes red only when its pass rate is below this percentage; failures above it colour the day amber. `100` makes any failed check a red day                                                         |
+| `day_degraded_below` | 0–100  | `100`    | A day's bar goes amber only when the share of its checks that passed in time — not failed, not slower than `degraded_ms` — is below this percentage. `100` makes any single slow or failed check an amber day |
+| `theme`              | map    | —        | Look of the page; see [Customising the page](#customising-the-page)                                                                                                                                           |
+| `show_powered_by`    | bool   | `true`   | Credit this project in the footer                                                                                                                                                                             |
+| `timezone`           | string | `UTC`    | IANA zone for times on the page, like `Europe/London`. Day bars stay UTC days                                                                                                                                 |
+| `notices`            | list   | `[]`     | Messages shown above the status; see [Customising the page](#customising-the-page)                                                                                                                            |
+| `defaults`           | map    | `{}`     | Inherited by every monitor                                                                                                                                                                                    |
+| `notify`             | map    | —        | Where alerts go                                                                                                                                                                                               |
+| `monitors`           | list   | —        | At least one required                                                                                                                                                                                         |
 
 Unknown keys are rejected rather than ignored, at every level — a typo is a
 lint failure, not a setting that silently does nothing.
@@ -126,13 +149,14 @@ reaches HTTP monitors.
 | `name`                  | both       | —               | Required. Shown on the card                                                                                                                        |
 | `id`                    | both       | slug of `name`  | Stable key used in the database, the JSON and `/ping/:id`. Lowercase `a-z`, `0-9` and `-`, unique. Change it and the monitor's history starts over |
 | `description`           | both       | —               | Sub-line on the card                                                                                                                               |
+| `group`                 | both       | —               | Cards with the same group render together under its name                                                                                           |
 | `type`                  | both       | `http`          | `http` or `heartbeat`                                                                                                                              |
 | `interval`              | both       | `60s`           | How often to check. On a heartbeat this is how often its freshness is re-evaluated, not how often you have to ping — that is `period`              |
 | `timeout`               | both       | `10s`           | Request timeout. Only bites on HTTP                                                                                                                |
 | `failures_before_alarm` | both       | `2`             | Consecutive failures that open an incident                                                                                                         |
 | `failing_for`           | both       | —               | Failure streak duration that opens an incident                                                                                                     |
 | `degraded_ms`           | both       | —               | Slower than this and a passing check counts as degraded, not down. Only bites on HTTP                                                              |
-| `notify`                | both       | inherits global | `ntfy` and/or `webhook` for this monitor, per target                                                                                               |
+| `notify`                | both       | inherits global | `ntfy`, `slack`, `discord` and/or `webhook` for this monitor, per target                                                                           |
 | `url`                   | http       | —               | Required. What to request                                                                                                                          |
 | `method`                | http       | `GET`           | Any HTTP method; upper-cased for you                                                                                                               |
 | `headers`               | http       | —               | Request headers                                                                                                                                    |
@@ -145,7 +169,8 @@ reaches HTTP monitors.
 
 Durations are `500ms`, `30s`, `5m`, `24h`, `2d`, or a bare number of seconds.
 
-Redirects are followed. Latency is measured after the body is read.
+Redirects are followed. With `expect_body` set, latency includes reading the
+body; without it, latency is the time to the response headers.
 
 ### Alarm rules
 
@@ -176,10 +201,12 @@ For things that run on a schedule and have nothing to poll — cron jobs, backup
 queue workers. The job calls your status page when it finishes:
 
 ```sh
-curl -fsS "https://uptime.example.workers.dev/ping/repowarden-daily-scan?token=$HEARTBEAT_TOKEN"
+curl -fsS -H "Authorization: Bearer $HEARTBEAT_TOKEN" https://status.example.com/ping/nightly-backup
 ```
 
-The token can also go in an `Authorization: Bearer` header. If no ping arrives
+`?token=` works too, but a query string ends up in request logs, so prefer the
+header. A heartbeat with no `token` takes pings from anyone, and `uptime lint`
+warns about it. If no ping arrives
 within `period + grace`, an incident opens like any other failure.
 
 A heartbeat that has never been pinged records nothing and never alerts, so you
@@ -192,16 +219,23 @@ never pings, and the missing ping is what raises the alert.
 
 ## Notifications
 
-Both targets fire when an incident opens and again when it resolves.
+Every target fires when an incident opens and again when it resolves.
 
 ```yaml
 notify:
   ntfy: https://ntfy.sh/my-topic
+  slack: ${SLACK_WEBHOOK_URL} # an incoming-webhook URL
+  discord: ${DISCORD_WEBHOOK_URL}
   webhook:
     url: https://hooks.example/incoming
     headers:
       authorization: Bearer ${WEBHOOK_TOKEN}
+    secret: ${WEBHOOK_SECRET} # optional: signs each request
 ```
+
+With `secret` set, every request carries
+`x-uptime-signature: sha256=<hex>`, an HMAC-SHA256 of the raw body keyed with
+the secret. Compute the same on your side and compare before trusting it.
 
 The webhook receives:
 
@@ -215,6 +249,10 @@ The webhook receives:
 }
 ```
 
+ntfy, Slack and Discord get one message per run that lists every monitor that
+went down (or recovered) in it, so a wide outage sends one alert, not forty.
+The webhook gets one request per monitor, so its body keeps the shape above.
+
 A notification that fails is logged; it never blocks a check from recording.
 
 ## Endpoints
@@ -226,6 +264,9 @@ A notification that fails is logged; it never blocks a check from recording.
 | `GET \| POST /ping/:id` | Heartbeat receiver                                                            |
 | `GET /health`           | Liveness, the version you are running, and whether the database is up to date |
 | `GET /llms.txt`         | The whole reference — endpoints, JSON shape, every config key — as plain text |
+| `GET /badge.svg`        | An SVG badge of the overall state, for a README                               |
+| `GET /badge/:id.svg`    | The same for one monitor                                                      |
+| `GET /feed.xml`         | Incidents as an Atom feed                                                     |
 
 ### For agents
 
@@ -301,7 +342,7 @@ schedule of its own, so it does not stop when the repository goes quiet.
 
 Minor and patch releases merge themselves. A major waits for you: its notes in
 [CHANGELOG.md](CHANGELOG.md) and on the
-[releases page](https://github.com/joshghent/uptime/releases) have a section
+[releases page](https://github.com/piccolecose/uptime/releases) have a section
 marked **Action required** that says what to do. A change to the shape of
 `status.yaml` is not one of those — older files keep working.
 
@@ -312,13 +353,21 @@ Check what a running page is on:
 
 ```sh
 curl -s https://status.example.com/health
-{"status":"ok","version":"2.0.0","latestMigration":"0003_monitor_state.sql","migrationsApplied":true}
+{"status":"ok","version":"2.2.0","latestMigration":"0003_monitor_state.sql","migrationsApplied":true}
 ```
 
 `/health` answers `503` if the database could not be brought up to date. Point
 a monitor at your own `/health` — the example config has one — and the page
 tells you through the same alerts as everything else. The version is in the
 page footer and in `/api/status` as well.
+
+### Coming from `@joshghent/uptime`
+
+The package moved to `@piccolecose/uptime` and the old name gets no more
+releases. In your status page's repository, replace `@joshghent/uptime` with
+`@piccolecose/uptime` in `package.json`, `worker.js`,
+`.github/dependabot.yml` and `.github/workflows/check.yml`, then run
+`npm install` and push. The Worker, database and history stay as they are.
 
 ### Coming from a fork
 
@@ -342,19 +391,60 @@ incident, so there is no further delay once the threshold trips.
 Every check writes two D1 rows: the monitor's state and its daily rollup.
 Ten monitors at a one-minute interval is about 29,000 rows written a day
 against a free-tier allowance of 100,000. A tick reads the database three times
-and writes it once, however many monitors there are. Each HTTP monitor adds one
-fetch, and the free plan allows 50 subrequests per cron run with D1 calls
-counted, so about 45 monitors fit at any interval.
+and writes it once, however many monitors there are.
+
+The free plan allows 50 outside requests per cron run. Each HTTP check is one,
+each chat target (ntfy, Slack, Discord) is one per run that has alerts, and the
+webhook is one per monitor that changed. With chat alerts only, about 45
+monitors fit even when they all go down at once. With a webhook, keep the
+monitor count under half that, or alerts in a full outage get dropped.
+
+The page keeps 90 days of rollups, so a view reads at most 90 rows per
+monitor. At 10 monitors D1's free reads cover about 5,000 views a day. On a
+custom domain the page and `/api/status` are also cached for 30 seconds in each
+Cloudflare location, so a traffic spike during an outage costs almost nothing.
+Cloudflare does not cache on `workers.dev`, which is one more reason to put the
+page on your own domain.
 
 Keep it that way by keeping the cron path to a fixed number of D1 calls and
 never adding a table that grows with time. `test/run.test.ts` asserts the call
 and write counts, and `test/query-plan.test.ts` asserts the query plans.
 
-## Branding
+## Customising the page
+
+```yaml
+theme:
+  accent: "#0055ff" # links, focus rings and the header mark
+  logo: https://acme.com/logo.svg # replaces the header glyph
+  favicon: https://acme.com/favicon.ico
+  mode: auto # auto | light | dark
+  css: | # inlined after the built-in styles
+    .card { border-radius: 0 }
+show_powered_by: false
+timezone: Europe/London
+
+notices:
+  - title: Database maintenance
+    body: Writes pause for about ten minutes.
+    from: 2027-01-05T02:00:00Z # optional; shown from this time
+    until: 2027-01-05T03:00:00Z # optional; hidden after it
+
+monitors:
+  - name: Website
+    url: https://acme.com
+    group: Public # cards with the same group render together
+```
 
 The page uses the Turbo Technologies design tokens, vendored in
-`src/tokens.css`, and a "Run your own" section linking back here. Neither is
-configurable from `status.yaml` yet; open an issue if you need it to be.
+`src/tokens.css`. Every colour is a `--tt-*` CSS variable, so `theme.css` can
+override any of them. A notice lives in git like the rest of the config, so
+posting one is a commit and a push. It also appears in `/api/status`.
+
+Add a badge to a README:
+
+```md
+![status](https://status.example.com/badge.svg)
+```
 
 ## Contributing
 

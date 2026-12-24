@@ -1,4 +1,4 @@
-# Watches one package: @joshghent/uptime. A release opens a pull request here,
+# Watches one package: @piccolecose/uptime. A release opens a pull request here,
 # .github/workflows/check.yml proves it against your status.yaml and merges
 # it, and Cloudflare deploys main. Nothing else in this repository changes on
 # its own.
@@ -9,4 +9,4 @@ updates:
     schedule:
       interval: daily
     allow:
-      - dependency-name: "@joshghent/uptime"
+      - dependency-name: "@piccolecose/uptime"

@@ -18,7 +18,15 @@ export function statusMatches(expect: number[] | string, status: number): boolea
   return expect.includes(status);
 }
 
-/** Runs one HTTP monitor. Network and timeout failures become failed samples, not throws. */
+const failed = (error: string, status: number | null, latencyMs: number | null): Sample => ({
+  ok: false,
+  degraded: false,
+  status,
+  latencyMs,
+  error,
+});
+
+/** Network and timeout failures come back as failed samples, never as throws. */
 export async function runHttpCheck(
   m: Extract<Monitor, { type: "http" }>,
   fetchImpl: typeof fetch = fetch,
@@ -32,47 +40,29 @@ export async function runHttpCheck(
       signal: AbortSignal.timeout(m.timeout * 1000),
       redirect: "follow",
     });
-    // Read the body before measuring, otherwise latency excludes transfer time.
-    const text = m.expectBody ? await res.text() : "";
+    const text = m.expectBody ? await res.text() : (await res.body?.cancel(), "");
     const latencyMs = Date.now() - started;
 
     if (!statusMatches(m.expectStatus, res.status)) {
-      return { ok: false, degraded: false, status: res.status, latencyMs, error: `unexpected status ${res.status}` };
+      return failed(`unexpected status ${res.status}`, res.status, latencyMs);
     }
     if (m.expectBody && !text.includes(m.expectBody)) {
-      return {
-        ok: false,
-        degraded: false,
-        status: res.status,
-        latencyMs,
-        error: `body did not contain ${JSON.stringify(m.expectBody)}`,
-      };
+      return failed(`body did not contain ${JSON.stringify(m.expectBody)}`, res.status, latencyMs);
     }
-    return {
-      ok: true,
-      degraded: m.degradedMs !== undefined && latencyMs > m.degradedMs,
-      status: res.status,
-      latencyMs,
-      error: null,
-    };
+    const degraded = m.degradedMs !== undefined && latencyMs > m.degradedMs;
+    return { ok: true, degraded, status: res.status, latencyMs, error: null };
   } catch (e) {
     const err = e as Error;
     const timedOut = err.name === "TimeoutError" || err.name === "AbortError";
-    return {
-      ok: false,
-      degraded: false,
-      status: null,
-      latencyMs: Date.now() - started,
-      error: timedOut ? `timed out after ${m.timeout}s` : `${err.name}: ${err.message}`,
-    };
+    return failed(
+      timedOut ? `timed out after ${m.timeout}s` : `${err.name}: ${err.message}`,
+      null,
+      Date.now() - started,
+    );
   }
 }
 
-/**
- * Turns a heartbeat's last ping into a sample. A monitor that has never been
- * pinged is not a failure — it has no data yet, so a fresh deploy does not
- * page you for a job that hasn't had a chance to run.
- */
+/** Null before the first ping, so a fresh deploy does not alarm on a job that has not run yet. */
 export function checkHeartbeat(
   m: Extract<Monitor, { type: "heartbeat" }>,
   lastPing: number | null,
@@ -82,21 +72,10 @@ export function checkHeartbeat(
   const age = now - lastPing;
   const deadline = m.period + m.grace;
   if (age <= deadline) return { ok: true, degraded: false, status: null, latencyMs: null, error: null };
-  return {
-    ok: false,
-    degraded: false,
-    status: null,
-    latencyMs: null,
-    // The deadline, not the period — the deadline is what tripped, and naming
-    // the period makes the page look like it wants more frequent pings.
-    error: `no ping for ${formatDuration(age)}, expected within ${formatDuration(deadline)}`,
-  };
+  return failed(`no ping for ${formatDuration(age)}, expected within ${formatDuration(deadline)}`, null, null);
 }
 
-/**
- * Decides whether a monitor is in alarm, given its most recent samples
- * (newest first, including the one just recorded).
- */
+/** `recent` is newest first and includes the check just made. */
 export function evaluate(m: Monitor, recent: RecentSample[], now: number): State {
   if (recent.length === 0) return "unknown";
 
@@ -107,9 +86,7 @@ export function evaluate(m: Monitor, recent: RecentSample[], now: number): State
     const oldestFailure = recent[streak - 1]!.ts;
     const byCount = m.failuresBeforeAlarm !== undefined && streak >= m.failuresBeforeAlarm;
     const byDuration = m.failingFor !== undefined && now - oldestFailure >= m.failingFor;
-    if (byCount || byDuration) return "down";
-    // Failing, but not for long enough to call it. Say so rather than lying green.
-    return "degraded";
+    return byCount || byDuration ? "down" : "degraded";
   }
   return recent[0]!.degraded === 1 ? "degraded" : "up";
 }
@@ -119,8 +96,6 @@ export function formatDuration(seconds: number): string {
   if (s < 60) return `${s}s`;
   if (s < 3600) return `${Math.round(s / 60)}m`;
   if (s < 86400) return `${Math.round(s / 3600)}h`;
-  // Days carry their hours. Whole days alone put a 24h period and its 26h
-  // deadline on the same string, which reads as a contradiction.
   const days = Math.floor(s / 86400);
   const hours = Math.floor((s % 86400) / 3600);
   return hours === 0 ? `${days}d` : `${days}d ${hours}h`;
